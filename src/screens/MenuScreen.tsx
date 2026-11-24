@@ -243,6 +243,39 @@ export default function MenuScreen({ navigation }: any) {
             );
           })()}
 
+          {/* 1b. Combiné FIFA Pro (Scores exacts & Multi-Options — uniquement dans Menu) */}
+          {(() => {
+            const isAllowed = hasAccessToFeature('studio_match');
+            return (
+              <TouchableOpacity
+                style={[styles.actionItemRow, !isAllowed && { opacity: 0.65 }]}
+                onPress={() => handleNavigateFeature('StudioFifaCombine')}
+              >
+                <View style={[styles.actionIconBox, { backgroundColor: isAllowed ? 'rgba(14, 165, 233, 0.16)' : 'rgba(100, 116, 139, 0.15)' }]}>
+                  <MaterialCommunityIcons
+                    name="layers-triple-outline"
+                    size={21}
+                    color={isAllowed ? '#0EA5E9' : '#64748B'}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Text style={[styles.actionItemTitle, { color: isAllowed ? theme.textPrimary : theme.textSecondary }]}>Combiné FIFA Pro</Text>
+                    <View style={{ backgroundColor: 'rgba(14, 165, 233, 0.18)', paddingHorizontal: 5, paddingVertical: 1.5, borderRadius: 4 }}>
+                      <Text style={{ fontSize: 9, fontWeight: '900', color: '#0EA5E9', letterSpacing: 0.4 }}>FIFA</Text>
+                    </View>
+                  </View>
+                  <Text style={[styles.actionItemSub, { color: theme.textSecondary }]}>Scores exacts FIFA & combinés multi-options avec intervalle</Text>
+                </View>
+                <Ionicons
+                  name={isAllowed ? "chevron-forward" : "lock-closed"}
+                  size={18}
+                  color={isAllowed ? theme.textSecondary : '#EF4444'}
+                />
+              </TouchableOpacity>
+            );
+          })()}
+
           {/* 2. Studio Mortal Kombat */}
           {(() => {
             const isAllowed = hasAccessToFeature('studio_mk');

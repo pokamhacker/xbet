@@ -95,7 +95,7 @@ export const ScoreEditorModal: React.FC<ScoreEditorModalProps> = ({
 }) => {
   const { currentTheme } = useThemeStore();
   const { updateEventScore, validateCouponWithResult } = useBetStore();
-  const { isTablet, isDesktop, font, moderateScale, insets } = useResponsive();
+  const { isTablet, isDesktop, font, moderateScale, insets, modalSheetStyle } = useResponsive();
 
   const [eventStates, setEventStates] = useState<{
     [id: string]: EventHalfScoreState;
@@ -516,6 +516,7 @@ export const ScoreEditorModal: React.FC<ScoreEditorModalProps> = ({
       <View
         style={[
           styles.sheet,
+          modalSheetStyle,
           {
             backgroundColor: sheetBg,
             borderColor: currentTheme.border,

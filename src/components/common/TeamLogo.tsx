@@ -8,6 +8,7 @@ import {
   resolveNationalTeamFlag,
 } from '../../data/nationalTeams';
 import { NationalTeamLogo3D } from './NationalTeamLogo3D';
+import { RandomCrestBadge, isCrestUri } from './RandomCrestBadge';
 
 interface TeamLogoProps {
   teamName: string;
@@ -71,7 +72,7 @@ export const TeamLogo: React.FC<TeamLogoProps> = ({
 
     if (
       logoUrl &&
-      (logoUrl.startsWith('http://') || logoUrl.startsWith('https://')) &&
+      (logoUrl.startsWith('http://') || logoUrl.startsWith('https://') || isCrestUri(logoUrl)) &&
       !logoUrl.includes('ui-avatars.com') &&
       !list.includes(logoUrl)
     ) {
@@ -123,7 +124,9 @@ export const TeamLogo: React.FC<TeamLogoProps> = ({
       ]}
     >
       {activeLogo ? (
-        isNational ? (
+        isCrestUri(activeLogo) ? (
+          <RandomCrestBadge uri={activeLogo} size={size} fallbackName={teamName} />
+        ) : isNational ? (
           <NationalTeamLogo3D
             source={{ uri: activeLogo }}
             size={size}

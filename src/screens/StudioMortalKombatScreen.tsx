@@ -29,6 +29,7 @@ import { generateCouponId, generateShareCode } from '../utils/pokerEngine';
 import { BetSlip, MatchEvent } from '../types/bet';
 import { combineDateAndTime, formatBetDate } from '../utils/dateFormatter';
 import { formatCleanOdds } from '../utils/oddsFormatter';
+import { useResponsive } from '../utils/responsive';
 
 interface MKSelection {
   id: string;
@@ -54,6 +55,7 @@ export default function StudioMortalKombatScreen({ navigation }: any) {
   const { currentTheme } = useThemeStore();
   const isDark = Boolean(currentTheme?.isDark);
   const insets = useSafeAreaInsets();
+  const { contentContainerStyle, horizontalPadding, font } = useResponsive();
   const topInset = getTopSafeInset(insets.top);
   const headerBg = getHeaderBgColor(currentTheme);
   const screenBg = getScreenBgColor(currentTheme);
@@ -221,16 +223,25 @@ export default function StudioMortalKombatScreen({ navigation }: any) {
           },
         ]}
       >
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
-          <Ionicons name="arrow-back" size={24} color={currentTheme.textPrimary} />
-        </TouchableOpacity>
-        <Text style={[styles.headerTitle, { color: currentTheme.textPrimary }]}>
-          Studio Mortal Kombat
-        </Text>
-        <View style={{ width: 24 }} />
+        <View style={[{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', width: '100%' }, contentContainerStyle]}>
+          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
+            <Ionicons name="arrow-back" size={24} color={currentTheme.textPrimary} />
+          </TouchableOpacity>
+          <Text style={[styles.headerTitle, { color: currentTheme.textPrimary, fontSize: font(16) }]} numberOfLines={1}>
+            Studio Mortal Kombat
+          </Text>
+          <View style={{ width: 24 }} />
+        </View>
       </View>
 
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.scrollContent,
+          contentContainerStyle,
+          { paddingHorizontal: horizontalPadding, paddingBottom: 40 + insets.bottom },
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
         {/* Banner Cyber-Sport */}
         <View style={styles.mkBanner}>
           <View style={styles.bannerIconBox}>

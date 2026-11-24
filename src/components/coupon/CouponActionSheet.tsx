@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { useThemeStore } from '../../store/themeStore';
+import { useResponsive } from '../../utils/responsive';
 import { CreateCouponActionIcon } from '../common/CouponIcons';
 
 interface CouponActionSheetProps {
@@ -31,6 +32,7 @@ export const CouponActionSheet: React.FC<CouponActionSheetProps> = ({
   onShareCoupon,
 }) => {
   const { currentTheme } = useThemeStore();
+  const { modalSheetStyle } = useResponsive();
   const isDark = currentTheme.isDark;
   const isMelbet = currentTheme.name.toLowerCase().includes('melbet');
 
@@ -149,7 +151,7 @@ export const CouponActionSheet: React.FC<CouponActionSheetProps> = ({
     >
       <Pressable style={styles.backdrop} onPress={onClose}>
         <Pressable
-          style={[styles.sheetContainer, { backgroundColor: sheetBg }]}
+          style={[styles.sheetContainer, modalSheetStyle, { backgroundColor: sheetBg }]}
           onPress={(e) => e.stopPropagation()}
         >
           {/* Poignée supérieure */}

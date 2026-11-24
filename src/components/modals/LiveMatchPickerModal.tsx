@@ -15,6 +15,7 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useThemeStore } from '../../store/themeStore';
 import { useFootballStore } from '../../store/useFootballStore';
 import { useCouponStore } from '../../store/couponStore';
+import { useResponsive } from '../../utils/responsive';
 import { TeamLogo } from '../common/TeamLogo';
 import { MatchEvent } from '../../types/bet';
 import apiFootballService, { ApiFootballFixtureItem } from '../../services/apiFootballService';
@@ -43,6 +44,7 @@ export const LiveMatchPickerModal: React.FC<LiveMatchPickerModalProps> = ({
   onSelectMatch,
 }) => {
   const { currentTheme, theme: baseTheme } = useThemeStore();
+  const { modalSheetStyle } = useResponsive();
   const theme = currentTheme || baseTheme;
   const isDark = theme.isDark;
 
@@ -172,7 +174,7 @@ export const LiveMatchPickerModal: React.FC<LiveMatchPickerModalProps> = ({
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View style={styles.modalOverlay}>
-        <View style={[styles.container, { backgroundColor: theme.cardBackground }]}>
+        <View style={[styles.container, modalSheetStyle, { backgroundColor: theme.cardBackground }]}>
           {/* Header */}
           <View style={styles.header}>
             <View style={{ flex: 1 }}>

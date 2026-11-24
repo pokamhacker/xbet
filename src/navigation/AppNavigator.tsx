@@ -11,6 +11,7 @@ import FavoritesScreen from '../screens/FavoritesScreen';
 import HistoryListScreen from '../screens/history/HistoryListScreen';
 import MenuScreen from '../screens/MenuScreen';
 import StudioCreationScreen from '../screens/StudioCreationScreen';
+import StudioFifaCombineScreen from '../screens/StudioFifaCombineScreen';
 import StudioTVScreen from '../screens/StudioTVScreen';
 import StudioMortalKombatScreen from '../screens/StudioMortalKombatScreen';
 import AppleOfFortuneScreen from '../screens/AppleOfFortuneScreen';
@@ -40,6 +41,7 @@ import { useThemeStore, isIPhoneModeActive } from '../store/themeStore';
 import { useAuthStore } from '../store/authStore';
 import { useSocketSync } from '../services/socketClientService';
 import { getHeaderBgColor, getScreenBgColor } from '../theme/themes';
+import { ResponsiveViewportProvider } from '../utils/responsive';
 
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
@@ -128,9 +130,31 @@ export default function AppNavigator() {
 
   // Écoute des événements WebSocket en direct (blocage instantané, déconnexion forcée)
   useSocketSync();
-  // Android portrait ratio (e.g., 1080×2400) or any portrait window occupies 100% width and height.
-  // Desktop phone framing is only applied in desktop landscape mode (width > height and width >= 1024).
+  // Android/iOS portrait & tablet screens occupy 100% width and height (with per-screen contentContainerStyle).
+  // Desktop landscape (>= 1024px wide) uses a responsive centered mobile-app frame that never overflows vertically.
   const isDesktopLandscape = windowWidth >= 1024 && windowWidth > windowHeight;
+  const framedViewportWidth = isDesktopLandscape ? Math.min(480, windowWidth - 32) : windowWidth;
+  const framedViewportHeight = isDesktopLandscape
+    ? windowHeight > 920
+      ? Math.min(920, windowHeight - 32)
+      : windowHeight
+    : windowHeight;
+  const clientViewportValue = React.useMemo(
+    () => ({
+      width: framedViewportWidth,
+      height: framedViewportHeight,
+      isDesktopFramed: isDesktopLandscape,
+    }),
+    [framedViewportWidth, framedViewportHeight, isDesktopLandscape]
+  );
+  const adminViewportValue = React.useMemo(
+    () => ({
+      width: Math.min(windowWidth, 1280),
+      height: windowHeight,
+      isDesktopFramed: false,
+    }),
+    [windowWidth, windowHeight]
+  );
 
   useEffect(() => {
     initAuth();
@@ -170,29 +194,33 @@ export default function AppNavigator() {
   // 1. Unauthenticated -> Login Screen
   if (!currentUser) {
     return (
-      <View style={[styles.desktopOuterContainer, !isDesktopLandscape && { backgroundColor: currentTheme?.background || '#0F172A' }]}>
-        <View
-          style={[
-            styles.responsiveAppViewport,
-            { backgroundColor: currentTheme?.background || '#0F172A' },
-            isDesktopLandscape && styles.desktopFramedViewport,
-            isDesktopLandscape && windowHeight > 900 && styles.desktopMaxHeight,
-          ]}
-        >
-          <LoginScreen />
+      <ResponsiveViewportProvider value={clientViewportValue}>
+        <View style={[styles.desktopOuterContainer, !isDesktopLandscape && { backgroundColor: currentTheme?.background || '#0F172A' }]}>
+          <View
+            style={[
+              styles.responsiveAppViewport,
+              { backgroundColor: currentTheme?.background || '#0F172A' },
+              isDesktopLandscape && styles.desktopFramedViewport,
+              isDesktopLandscape && windowHeight > 920 && { maxHeight: framedViewportHeight, marginVertical: 16 },
+            ]}
+          >
+            <LoginScreen />
+          </View>
         </View>
-      </View>
+      </ResponsiveViewportProvider>
     );
   }
 
   // 2. Admin Role -> Admin Dashboard Screen (Full Width / Spacious on Desktop)
   if (currentUser.role === 'ADMIN') {
     return (
-      <View style={[styles.adminRootContainer, { backgroundColor: '#0F172A' }]}>
-        <View style={styles.adminResponsiveWrapper}>
-          <AdminDashboardScreen />
+      <ResponsiveViewportProvider value={adminViewportValue}>
+        <View style={[styles.adminRootContainer, { backgroundColor: '#0F172A' }]}>
+          <View style={styles.adminResponsiveWrapper}>
+            <AdminDashboardScreen />
+          </View>
         </View>
-      </View>
+      </ResponsiveViewportProvider>
     );
   }
 
@@ -218,15 +246,16 @@ export default function AppNavigator() {
   const shouldShowBottomBar = !HIDDEN_BOTTOM_BAR_ROUTES.includes(currentRoute) && !isBottomBarHidden;
 
   return (
-    <View style={[styles.desktopOuterContainer, !isDesktopLandscape && { backgroundColor: screenBg }]}>
-      <View
-        style={[
-          styles.responsiveAppViewport,
-          { backgroundColor: screenBg },
-          isDesktopLandscape && styles.desktopFramedViewport,
-          isDesktopLandscape && windowHeight > 900 && styles.desktopMaxHeight,
-        ]}
-      >
+    <ResponsiveViewportProvider value={clientViewportValue}>
+      <View style={[styles.desktopOuterContainer, !isDesktopLandscape && { backgroundColor: screenBg }]}>
+        <View
+          style={[
+            styles.responsiveAppViewport,
+            { backgroundColor: screenBg },
+            isDesktopLandscape && styles.desktopFramedViewport,
+            isDesktopLandscape && windowHeight > 920 && { maxHeight: framedViewportHeight, marginVertical: 16 },
+          ]}
+        >
         {/* Bandeau de Test / Simulation Admin */}
         {isSimulatingUser && (
           <View style={styles.simulationBanner}>
@@ -260,6 +289,7 @@ export default function AppNavigator() {
           <Stack.Navigator screenOptions={{ headerShown: false, contentStyle: { backgroundColor: screenBg } }}>
             <Stack.Screen name="MainTabs" component={MainTabs} />
             <Stack.Screen name="StudioCreation" component={StudioCreationScreen} />
+            <Stack.Screen name="StudioFifaCombine" component={StudioFifaCombineScreen} />
             <Stack.Screen name="CouponStudio" component={StudioCreationScreen} />
             <Stack.Screen name="CouponStudioScreen" component={StudioCreationScreen} />
             <Stack.Screen name="MatchStudio" component={StudioCreationScreen} />
@@ -336,6 +366,7 @@ export default function AppNavigator() {
         )}
       </View>
     </View>
+    </ResponsiveViewportProvider>
   );
 }
 

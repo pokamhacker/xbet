@@ -14,6 +14,7 @@ import { useThemeStore } from '../../stores/themeStore';
 import { useCouponStore } from '../../store/couponStore';
 import { useBetStore } from '../../store/useBetStore';
 import { useAuthStore } from '../../store/authStore';
+import { useResponsive } from '../../utils/responsive';
 import { formatCleanOdds } from '../../utils/oddsFormatter';
 
 export interface PlaceBetModalProps {
@@ -40,6 +41,7 @@ export const PlaceBetModal: React.FC<PlaceBetModalProps> = ({
   balance: propBalance,
 }) => {
   const { currentTheme } = useThemeStore();
+  const { modalSheetStyle } = useResponsive();
   const { balance: storeBalance } = useBetStore();
   const { currentUser } = useAuthStore();
   const couponStore = useCouponStore();
@@ -104,6 +106,7 @@ export const PlaceBetModal: React.FC<PlaceBetModalProps> = ({
         <View
           style={[
             styles.modalContainer,
+            modalSheetStyle,
             {
               backgroundColor: currentTheme.colors.cardBackground, // #212830 pour Melbet
               borderTopColor: currentTheme.colors.cardBorder,

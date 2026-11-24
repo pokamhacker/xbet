@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useThemeStore } from '../../store/themeStore';
+import { useResponsive } from '../../utils/responsive';
 import { Colors } from '../../theme/theme';
 import {
   getCurrentDateString,
@@ -52,6 +53,7 @@ export const PokerScheduleModal: React.FC<PokerScheduleModalProps> = ({
   onApplySchedule,
 }) => {
   const { currentTheme, theme: baseTheme } = useThemeStore();
+  const { modalSheetStyle } = useResponsive();
   const theme = currentTheme || baseTheme;
   const isDark = theme.isDark;
 
@@ -153,7 +155,7 @@ export const PokerScheduleModal: React.FC<PokerScheduleModalProps> = ({
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View style={styles.modalOverlay}>
-        <View style={[styles.container, { backgroundColor: theme.cardBackground }]}>
+        <View style={[styles.container, modalSheetStyle, { backgroundColor: theme.cardBackground }]}>
           {/* Header */}
           <View style={styles.header}>
             <View style={{ flex: 1 }}>

@@ -3,6 +3,7 @@ import { View, Image, Text, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useThemeStore } from '../../stores/themeStore';
 import { resolveCompetitionLogo } from '../../data/sportsCatalog';
+import { RandomCrestBadge, isCrestUri } from './RandomCrestBadge';
 
 interface LeagueLogoProps {
   leagueName: string;
@@ -55,16 +56,20 @@ export const LeagueLogo: React.FC<LeagueLogoProps> = ({
       ]}
     >
       {activeLogo ? (
-        <Image
-          source={{ uri: activeLogo }}
-          style={{
-            width: size - 2,
-            height: size - 2,
-            borderRadius: (size - 2) / 2,
-          }}
-          resizeMode="contain"
-          onError={() => setHasError(true)}
-        />
+        isCrestUri(activeLogo) ? (
+          <RandomCrestBadge uri={activeLogo} size={size} fallbackName={leagueName} />
+        ) : (
+          <Image
+            source={{ uri: activeLogo }}
+            style={{
+              width: size - 2,
+              height: size - 2,
+              borderRadius: (size - 2) / 2,
+            }}
+            resizeMode="contain"
+            onError={() => setHasError(true)}
+          />
+        )
       ) : (
         <View
           style={[

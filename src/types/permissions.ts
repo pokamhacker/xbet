@@ -108,6 +108,7 @@ export const DEFAULT_ALLOWED_FEATURES: FeatureKey[] = ALL_FEATURES.map((f) => f.
 
 export const ROUTE_TO_FEATURE_MAP: Record<string, FeatureKey> = {
   StudioCreation: 'studio_match',
+  StudioFifaCombine: 'studio_match',
   CouponStudio: 'studio_match',
   CouponStudioScreen: 'studio_match',
   MatchStudio: 'studio_match',

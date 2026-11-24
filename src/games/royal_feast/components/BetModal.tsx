@@ -90,6 +90,7 @@ const styles = StyleSheet.create({
   },
   modalBox: {
     width: '85%',
+    maxWidth: 420,
     backgroundColor: '#2a0808',
     borderRadius: 16,
     borderWidth: 2,

@@ -17,6 +17,7 @@ import {
   getFifaLeagueContinent,
   FIFA_DEFAULT_TEAMS,
 } from '../constants/fifaLeagues';
+import { PRELOADED_FOOTBALL_CATALOG_COMPETITIONS } from './customFootballCatalog';
 
 export interface Team {
   id: string;
@@ -1283,7 +1284,11 @@ function normalizeName(str: string): string {
 }
 
 export const SPORTS_CATALOG: Competition[] = (() => {
-  const merged: Competition[] = [...FC_FIFA_COMPETITIONS, ...BASE_SPORTS_CATALOG];
+  const merged: Competition[] = [
+    ...FC_FIFA_COMPETITIONS,
+    ...BASE_SPORTS_CATALOG,
+    ...PRELOADED_FOOTBALL_CATALOG_COMPETITIONS,
+  ];
 
   for (const extComp of extendedCompetitions) {
     const existingIndex = merged.findIndex(

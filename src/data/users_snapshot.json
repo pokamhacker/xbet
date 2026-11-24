@@ -1,5 +1,18 @@
 [
   {
+    "id": "usr_1795535941095_h2v5xd",
+    "username": "pokamxr",
+    "raw_password": "1234",
+    "allowed_features": "[\"studio_match\",\"studio_tv\",\"studio_mk\",\"game_crash\",\"game_apple\",\"game_royal_feast\",\"game_kamikaze\"]",
+    "role": "USER",
+    "balance": 50000,
+    "is_blocked": 0,
+    "blocked_reason": null,
+    "bound_device_id": "dev_1793996324055_tqr7vtw",
+    "last_device_id": "dev_1793996324055_tqr7vtw",
+    "created_at": "2026-11-24T15:59:01.000Z"
+  },
+  {
     "id": "usr_1794806513604_n7688y",
     "username": "jobel",
     "raw_password": "jobel",
@@ -19,8 +32,8 @@
     "allowed_features": "[\"studio_match\",\"studio_tv\",\"studio_mk\",\"game_crash\",\"game_apple\",\"game_royal_feast\",\"game_kamikaze\"]",
     "role": "USER",
     "balance": 5811000,
-    "is_blocked": 1,
-    "blocked_reason": "Tentative de connexion sur un second appareil",
+    "is_blocked": 0,
+    "blocked_reason": null,
     "bound_device_id": "dev_1794497496116_ohgdu8p",
     "last_device_id": "dev_1794497496116_ohgdu8p",
     "created_at": "2026-11-12T15:15:34.000Z"
@@ -31,7 +44,7 @@
     "raw_password": "000",
     "allowed_features": "[\"studio_match\",\"studio_tv\",\"studio_mk\",\"game_crash\",\"game_apple\",\"game_royal_feast\",\"game_kamikaze\"]",
     "role": "USER",
-    "balance": 94456840,
+    "balance": 94386840,
     "is_blocked": 0,
     "blocked_reason": null,
     "bound_device_id": "dev_1794806078857_4zhjtel",
@@ -44,9 +57,9 @@
     "raw_password": "safe#",
     "allowed_features": "[\"studio_match\",\"studio_tv\",\"studio_mk\",\"game_crash\",\"game_apple\",\"game_royal_feast\",\"game_kamikaze\"]",
     "role": "USER",
-    "balance": 4640810,
-    "is_blocked": 1,
-    "blocked_reason": "Tentative de connexion sur un second appareil",
+    "balance": 4526220,
+    "is_blocked": 0,
+    "blocked_reason": null,
     "bound_device_id": "dev_1794927200497_pan87oz",
     "last_device_id": "dev_1794927200497_pan87oz",
     "created_at": "2026-11-10T12:08:19.000Z"
@@ -57,11 +70,11 @@
     "raw_password": "111",
     "allowed_features": "[\"studio_match\",\"studio_tv\",\"studio_mk\",\"game_crash\",\"game_apple\",\"game_royal_feast\",\"game_kamikaze\"]",
     "role": "USER",
-    "balance": 64206470,
+    "balance": 64197970,
     "is_blocked": 0,
     "blocked_reason": null,
-    "bound_device_id": "dev_1794794233647_bxfxmd6",
-    "last_device_id": "dev_1794794233647_bxfxmd6",
+    "bound_device_id": "dev_1795170008800_5ova13r",
+    "last_device_id": "dev_1795170008800_5ova13r",
     "created_at": "2026-11-08T13:57:10.000Z"
   },
   {

@@ -18,6 +18,8 @@ import { Colors } from '../theme/theme';
 import { SPORTS_CATALOG, Competition, Team } from '../data/sportsCatalog';
 import { isAfricanCountryName, resolveAfricanCountryLogo } from '../data/africanCountries';
 import { TeamLogo } from './common/TeamLogo';
+import { RandomCrestBadge, isCrestUri } from './common/RandomCrestBadge';
+import { useResponsive } from '../utils/responsive';
 import {
   fetchAllLeagues,
   fetchTeamsByLeague,
@@ -67,6 +69,7 @@ export const SportsPickerModal: React.FC<SportsPickerModalProps> = ({
 }) => {
   const { theme } = useThemeStore();
   const { customLeagues, customTeams } = useBetStore();
+  const { modalSheetStyle } = useResponsive();
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState<PickerCategoryTab>('Tous');
   const [useLeagueConstraint, setUseLeagueConstraint] = useState<boolean>(!!filterCompetitionId);
@@ -262,8 +265,10 @@ export const SportsPickerModal: React.FC<SportsPickerModalProps> = ({
       }
     }
 
-    // 3. Ajouter les ligues personnalisées créées dans le Studio
+    // 3. Ajouter les ligues personnalisées créées dans le Studio (sans dupliquer celles déjà dans SPORTS_CATALOG)
     for (const cl of customLeagues) {
+      if (seenNames.has(cl.name.toLowerCase())) continue;
+      seenNames.add(cl.name.toLowerCase());
       const cTeams: Team[] = customTeams
         .filter((ct) => ct.leagueId === cl.id)
         .map((ct) => ({
@@ -497,6 +502,7 @@ export const SportsPickerModal: React.FC<SportsPickerModalProps> = ({
         <View
           style={[
             styles.sheetContainer,
+            modalSheetStyle,
             {
               backgroundColor: theme.cardBackground,
             },
@@ -671,11 +677,15 @@ export const SportsPickerModal: React.FC<SportsPickerModalProps> = ({
                       }}
                     >
                       <View style={styles.itemLogoWrap}>
-                        <Image
-                          source={{ uri: badgeUri }}
-                          style={styles.compLogoImage}
-                          resizeMode="contain"
-                        />
+                        {isCrestUri(badgeUri) ? (
+                          <RandomCrestBadge uri={badgeUri} size={34} fallbackName={item.name} />
+                        ) : (
+                          <Image
+                            source={{ uri: badgeUri }}
+                            style={styles.compLogoImage}
+                            resizeMode="contain"
+                          />
+                        )}
                         {isFifaComp && (
                           <View style={styles.fifaMiniBadge}>
                             <Ionicons name="game-controller" size={10} color="#FFFFFF" />

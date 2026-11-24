@@ -527,8 +527,8 @@ export function adaptEventResultToPrediction(
     return bothScore ? buildFromHalves(1, 0, 1, 1) : buildFromHalves(1, 0, 1, 0);
   }
 
-  // 10. CAS DOUBLE CHANCE (1X, 12, 2X)
-  if (lowerCore.includes('1x')) {
+  // 10. CAS DOUBLE CHANCE (1X, 12, 2X) — ne pas confondre avec le préfixe "1X2"
+  if (!lowerCore.includes('1x2') && /\b1x\b/.test(lowerCore)) {
     const ok = isWin;
     if (isFirstHalfBet) {
       return ok ? buildFromHalves(1, 0, 1, 1) : buildFromHalves(0, 2, 1, 0);
@@ -539,7 +539,7 @@ export function adaptEventResultToPrediction(
     return ok ? buildFromHalves(1, 0, 1, 1) : buildFromHalves(0, 1, 0, 1);
   }
 
-  if (lowerCore.includes('2x') || lowerCore.includes('x2')) {
+  if (!lowerCore.includes('1x2') && /\b(2x|x2)\b/.test(lowerCore)) {
     const ok = isWin;
     if (isFirstHalfBet) {
       return ok ? buildFromHalves(0, 1, 1, 1) : buildFromHalves(2, 0, 0, 1);
@@ -559,6 +559,57 @@ export function adaptEventResultToPrediction(
       return ok ? buildFromHalves(1, 1, 1, 0) : buildFromHalves(1, 0, 1, 1);
     }
     return ok ? buildFromHalves(1, 0, 1, 1) : buildFromHalves(1, 0, 0, 1);
+  }
+
+  // 10b. CAS HANDICAP (Ex: "Handicap. 1 (-1.5)", "Handicap. 2 (+2.5)")
+  const handicapMatch = corePred.match(/handicap[\s\.:]+(1|2)\s*\(\s*([+-]?\d+(?:\.\d+)?)\s*\)/i);
+  if (handicapMatch) {
+    const side = handicapMatch[1];
+    const hcVal = parseFloat(handicapMatch[2]);
+    // Calculer un écart de buts qui valide (ou invalide) strictement (goals1 + hcVal > goals2) ou (goals2 + hcVal > goals1)
+    const baseGoals = isFifa ? 4 : 1;
+    let totalH = baseGoals;
+    let totalA = baseGoals;
+    if (side === '1') {
+      // Condition de gain : totalH + hcVal > totalA
+      const neededDiff = Math.floor(-hcVal) + 1; // totalH - totalA >= neededDiff
+      if (isWin) {
+        if (neededDiff >= 0) {
+          totalA = isFifa ? 4 : 0;
+          totalH = totalA + Math.max(1, neededDiff);
+        } else {
+          totalH = isFifa ? 5 : 1;
+          totalA = totalH; // +hcVal couvre le nul
+        }
+      } else {
+        totalH = isFifa ? 4 : 0;
+        totalA = Math.max(0, totalH - neededDiff + 1);
+      }
+    } else {
+      // side === '2', condition de gain : totalA + hcVal > totalH
+      const neededDiff = Math.floor(-hcVal) + 1; // totalA - totalH >= neededDiff
+      if (isWin) {
+        if (neededDiff >= 0) {
+          totalH = isFifa ? 4 : 0;
+          totalA = totalH + Math.max(1, neededDiff);
+        } else {
+          totalH = isFifa ? 5 : 1;
+          totalA = totalH;
+        }
+      } else {
+        totalA = isFifa ? 4 : 0;
+        totalH = Math.max(0, totalA - neededDiff + 1);
+      }
+    }
+    if (isFirstHalfBet) {
+      return buildFromHalves(totalH, totalA, isFifa ? 3 : 1, isFifa ? 2 : 0);
+    }
+    if (isSecondHalfBet) {
+      return buildFromHalves(isFifa ? 3 : 1, isFifa ? 2 : 0, totalH, totalA);
+    }
+    const h1 = Math.floor(totalH / 2);
+    const a1 = Math.floor(totalA / 2);
+    return buildFromHalves(h1, a1, totalH - h1, totalA - a1);
   }
 
   // 11. CAS 1X2. X / MATCH NUL

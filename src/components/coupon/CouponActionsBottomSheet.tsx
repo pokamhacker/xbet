@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Modal, Platform } from 'react-native';
 import { useThemeStore } from '../../stores/themeStore';
+import { useResponsive } from '../../utils/responsive';
 import {
   SaveCouponActionIcon,
   LoadCouponActionIcon,
@@ -24,6 +25,7 @@ export const CouponActionsBottomSheet: React.FC<CouponActionsBottomSheetProps> =
   onCreateCoupon,
 }) => {
   const { currentTheme, setBottomBarHidden } = useThemeStore();
+  const { modalSheetStyle } = useResponsive();
   const isDark = currentTheme?.isDark ?? false;
 
   const sheetBg = isDark ? (currentTheme?.cardBackground || '#1E293B') : '#FFFFFF';
@@ -58,7 +60,7 @@ export const CouponActionsBottomSheet: React.FC<CouponActionsBottomSheetProps> =
       <TouchableOpacity activeOpacity={1} onPress={handleClose} style={styles.overlay}>
         <TouchableOpacity
           activeOpacity={1}
-          style={[styles.sheetContainer, { backgroundColor: sheetBg }]}
+          style={[styles.sheetContainer, modalSheetStyle, { backgroundColor: sheetBg }]}
           onPress={(e) => e.stopPropagation()}
         >
           {/* Poignée du Bottom Sheet */}

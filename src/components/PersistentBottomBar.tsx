@@ -152,7 +152,7 @@ export const PersistentBottomBar: React.FC<PersistentBottomBarProps> = ({
     currentRoute === 'HistoryListScreen' ||
     currentRoute === 'BetHistory' ||
     currentRoute === 'BetHistoryScreen';
-  const isMenuActive = currentRoute === 'Menu';
+  const isMenuActive = currentRoute === 'Menu' || currentRoute === 'StudioFifaCombine';
 
   // Palette dynamique iGaming selon le thème (1xBet / Melbet / Paripesa / MegaPari)
   const themeName = String(theme?.name || theme?.key || '').toLowerCase();

@@ -13,6 +13,7 @@ import { BetSlip } from '../types/bet';
 import { Colors } from '../theme/theme';
 import { useBetStore } from '../store/useBetStore';
 import { useThemeStore } from '../stores/themeStore';
+import { useResponsive } from '../utils/responsive';
 import { ScoreEditorModal } from './ScoreEditorModal';
 
 interface ActionBottomSheetProps {
@@ -30,6 +31,7 @@ export const ActionBottomSheet: React.FC<ActionBottomSheetProps> = ({
 }) => {
   const { currentTheme } = useThemeStore();
   const { updateCouponStatus, toggleCashout, deleteCoupon } = useBetStore();
+  const { modalSheetStyle } = useResponsive();
   const [isScoreModalVisible, setIsScoreModalVisible] = useState(false);
 
   if (!coupon) return null;
@@ -110,7 +112,7 @@ export const ActionBottomSheet: React.FC<ActionBottomSheetProps> = ({
         activeOpacity={1}
         onPress={onClose}
       >
-        <View style={[styles.sheetContainer, { backgroundColor: cardBg }]} onStartShouldSetResponder={() => true}>
+        <View style={[styles.sheetContainer, modalSheetStyle, { backgroundColor: cardBg }]} onStartShouldSetResponder={() => true}>
           <View style={[styles.sheetHandle, { backgroundColor: isDark ? '#475569' : '#CBD5E1' }]} />
           <Text style={[styles.sheetTitle, { color: textPrimary }]}>Options du coupon № {coupon.id}</Text>
 

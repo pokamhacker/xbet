@@ -10,6 +10,10 @@ import {
 } from '../utils/scoreAdapter';
 import { betApiService } from '../services/betApiService';
 import { combineDateAndTime, formatBetDate } from '../utils/dateFormatter';
+import {
+  PRELOADED_FOOTBALL_LEAGUES,
+  PRELOADED_FOOTBALL_TEAMS,
+} from '../data/customFootballCatalog';
 
 interface BetState {
   balance: number;
@@ -2127,6 +2131,7 @@ const INITIAL_COUPONS: BetSlip[] = [
 ];
 
 const INITIAL_LEAGUES: CustomLeague[] = [
+  ...PRELOADED_FOOTBALL_LEAGUES,
   {
     id: 'custo-1',
     name: 'Tournoi des Champions Studio',
@@ -2157,6 +2162,7 @@ const INITIAL_LEAGUES: CustomLeague[] = [
 ];
 
 const INITIAL_TEAMS: CustomTeam[] = [
+  ...PRELOADED_FOOTBALL_TEAMS,
   { id: 'ct1', leagueId: 'custo-1', name: 'FC Stars Studio', shortName: 'FCS', country: 'France', logo: 'https://media.api-sports.io/football/teams/85.png' },
   { id: 'ct2', leagueId: 'custo-1', name: 'Olympique Galactique', shortName: 'OLG', country: 'France', logo: 'https://media.api-sports.io/football/teams/541.png' },
   { id: 'ct3', leagueId: 'custo-1', name: 'Athletic Red Bulls', shortName: 'ARB', country: 'Espagne', logo: 'https://media.api-sports.io/football/teams/173.png' },
@@ -2785,6 +2791,25 @@ export const useBetStore = create<BetState>()(
             return !existingIds.has(normId) && !deletedSet.has(normId);
           });
           merged.coupons = [...missingDefaults, ...updatedPersisted];
+        }
+        // S'assurer que les championnats et équipes Football pré-inclus (avec logos au hasard) sont toujours présents
+        if (Array.isArray(persistedState?.customLeagues)) {
+          const existingLeagueIds = new Set(
+            persistedState.customLeagues.map((l: CustomLeague) => String(l.id))
+          );
+          const missingLeagues = PRELOADED_FOOTBALL_LEAGUES.filter(
+            (l) => !existingLeagueIds.has(String(l.id))
+          );
+          merged.customLeagues = [...missingLeagues, ...persistedState.customLeagues];
+        }
+        if (Array.isArray(persistedState?.customTeams)) {
+          const existingTeamIds = new Set(
+            persistedState.customTeams.map((t: CustomTeam) => String(t.id))
+          );
+          const missingTeams = PRELOADED_FOOTBALL_TEAMS.filter(
+            (t) => !existingTeamIds.has(String(t.id))
+          );
+          merged.customTeams = [...missingTeams, ...persistedState.customTeams];
         }
         return merged;
       },

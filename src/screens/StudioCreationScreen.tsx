@@ -18,6 +18,7 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getTopSafeInset, useSystemTopBar } from '../utils/systemTopBar';
 import { BackArrowIcon } from '../components/common/BackArrowIcon';
+import { useResponsive } from '../utils/responsive';
 import { Colors } from '../theme/theme';
 import { useThemeStore } from '../stores/themeStore';
 import {
@@ -38,6 +39,11 @@ import {
 } from '../data/sportsCatalog';
 import { resolveAfricanCountryLogo } from '../data/africanCountries';
 import { TeamLogo } from '../components/common/TeamLogo';
+import {
+  RandomCrestBadge,
+  isCrestUri,
+  generateRandomCrestUri,
+} from '../components/common/RandomCrestBadge';
 import { HalfDigitInput } from '../components/common/HalfDigitInput';
 import { ScoreNumericKeypad } from '../components/common/ScoreNumericKeypad';
 import { fetchTeamsByLeague, SportsTeam } from '../services/sportsApi';
@@ -219,6 +225,7 @@ interface TeamItem {
 export default function StudioCreationScreen({ navigation }: any) {
   const { currentTheme } = useThemeStore();
   const insets = useSafeAreaInsets();
+  const { contentContainerStyle, modalDialogStyle, horizontalPadding, font } = useResponsive();
   const isDark = Boolean(currentTheme?.isDark);
   const headerBg = getHeaderBgColor(currentTheme);
   const screenBg = getScreenBgColor(currentTheme);
@@ -875,7 +882,7 @@ export default function StudioCreationScreen({ navigation }: any) {
       sport: newLeagueSport || 'Football',
       country: newLeagueCountry.trim() || 'Personnalisé',
       icon: 'trophy',
-      logo: makeAvatarLogo(newLeagueName.trim(), '1E293B', '38BDF8'),
+      logo: generateRandomCrestUri(newLeagueName.trim(), undefined, true),
       category: 'custom',
     };
     addCustomLeague(newLeague);
@@ -901,7 +908,9 @@ export default function StudioCreationScreen({ navigation }: any) {
       return;
     }
     const newId = `team-custo-${Date.now()}`;
-    const logo = newTeamLogo.trim() || makeAvatarLogo(newTeamName.trim(), '243DB5', 'FFFFFF');
+    const logo =
+      newTeamLogo.trim() ||
+      generateRandomCrestUri(newTeamName.trim(), newTeamShort.trim() || undefined, false);
     const newTeam = {
       id: newId,
       leagueId: selectedLeagueId || selectedLeague,
@@ -1227,22 +1236,28 @@ export default function StudioCreationScreen({ navigation }: any) {
           },
         ]}
       >
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
-          <BackArrowIcon size={24} color={currentTheme.textPrimary} />
-        </TouchableOpacity>
-        <View style={{ alignItems: 'center' }}>
-          <Text style={[styles.headerTitle, { color: currentTheme.textPrimary }]}>
-            Studio de création
-          </Text>
-          <Text style={[styles.headerSub, { color: currentTheme.textSecondary }]}>
-            Championnats, Équipes & Coupons
-          </Text>
+        <View style={[{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', width: '100%' }, contentContainerStyle]}>
+          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
+            <BackArrowIcon size={24} color={currentTheme.textPrimary} />
+          </TouchableOpacity>
+          <View style={{ alignItems: 'center', flex: 1 }}>
+            <Text style={[styles.headerTitle, { color: currentTheme.textPrimary, fontSize: font(16) }]} numberOfLines={1}>
+              Studio de création
+            </Text>
+            <Text style={[styles.headerSub, { color: currentTheme.textSecondary, fontSize: font(11) }]} numberOfLines={1}>
+              Championnats, Équipes & Coupons
+            </Text>
+          </View>
+          <View style={{ width: 24 }} />
         </View>
-        <View style={{ width: 24 }} />
       </View>
 
       <ScrollView
-        contentContainerStyle={styles.scrollArea}
+        contentContainerStyle={[
+          styles.scrollArea,
+          contentContainerStyle,
+          { paddingHorizontal: horizontalPadding },
+        ]}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="always"
         keyboardDismissMode="none"
@@ -1541,7 +1556,13 @@ export default function StudioCreationScreen({ navigation }: any) {
                           })
                         }
                       >
-                        <Image source={{ uri: logoUrl }} style={styles.leagueChipLogo} resizeMode="contain" />
+                        {isCrestUri(logoUrl) ? (
+                          <View style={{ marginRight: 2 }}>
+                            <RandomCrestBadge uri={logoUrl} size={24} fallbackName={cl.name} />
+                          </View>
+                        ) : (
+                          <Image source={{ uri: logoUrl }} style={styles.leagueChipLogo} resizeMode="contain" />
+                        )}
                         <View>
                           <Text style={[styles.leagueChipName, isSelected && styles.leagueChipNameActive]}>
                             {cl.name}
@@ -1579,11 +1600,17 @@ export default function StudioCreationScreen({ navigation }: any) {
           {/* Carte Visuelle du Championnat Sélectionné */}
           <View style={styles.activeLeagueCard}>
             {selectedLeague ? (
-              <Image
-                source={{ uri: selectedLeagueLogo || makeAvatarLogo(selectedLeague) }}
-                style={styles.activeLeagueLogo}
-                resizeMode="contain"
-              />
+              isCrestUri(selectedLeagueLogo) ? (
+                <View style={[styles.activeLeagueLogo, { alignItems: 'center', justifyContent: 'center' }]}>
+                  <RandomCrestBadge uri={selectedLeagueLogo} size={34} fallbackName={selectedLeague} />
+                </View>
+              ) : (
+                <Image
+                  source={{ uri: selectedLeagueLogo || makeAvatarLogo(selectedLeague) }}
+                  style={styles.activeLeagueLogo}
+                  resizeMode="contain"
+                />
+              )
             ) : (
               <View style={[styles.activeLeagueLogo, { alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF' }]}>
                 <Ionicons name="trophy-outline" size={20} color="#0284C7" />
@@ -2459,7 +2486,7 @@ export default function StudioCreationScreen({ navigation }: any) {
         onRequestClose={() => setCreateLeagueModalVisible(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
+          <View style={[styles.modalCard, modalDialogStyle]}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Créer un Championnat</Text>
               <TouchableOpacity onPress={() => setCreateLeagueModalVisible(false)}>
@@ -2515,7 +2542,7 @@ export default function StudioCreationScreen({ navigation }: any) {
         onRequestClose={() => setCreateTeamModalVisible(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
+          <View style={[styles.modalCard, modalDialogStyle]}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Ajouter une Équipe</Text>
               <TouchableOpacity onPress={() => setCreateTeamModalVisible(false)}>

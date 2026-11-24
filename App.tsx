@@ -272,12 +272,16 @@ export default function App() {
         const style = document.createElement('style');
         style.id = styleId;
         style.innerHTML = `
+          *, *::before, *::after {
+            box-sizing: border-box;
+          }
           html, body, #root {
             width: 100% !important;
             height: var(--app-full-height, 100%) !important;
             margin: 0 !important;
             padding: 0 !important;
             overflow: hidden !important;
+            overflow-x: hidden !important;
           }
           html[data-ios-pwa-full="1"],
           html[data-ios-pwa-full="1"] body,

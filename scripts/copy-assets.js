@@ -172,12 +172,16 @@ if (fs.existsSync(indexHtmlPath)) {
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="apple-touch-icon" sizes="192x192" href="/apple-touch-icon.png" />
     <style id="native-touch-feel">
+      *, *::before, *::after {
+        box-sizing: border-box;
+      }
       html, body, #root {
         width: 100%;
         height: var(--app-full-height, 100%);
         margin: 0;
         padding: 0;
         overflow: hidden;
+        overflow-x: hidden;
       }
       html[data-ios-pwa-full="1"],
       html[data-ios-pwa-full="1"] body,

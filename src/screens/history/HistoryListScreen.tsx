@@ -29,6 +29,7 @@ import {
 } from '../../theme/themes';
 import { getTopSafeInset, useSyncTopSafeAreaColor } from '../../utils/systemTopBar';
 import { ScoreEditorModal } from '../../components/ScoreEditorModal';
+import { useResponsive } from '../../utils/responsive';
 
 // ============================================================================
 // ICÔNES LOCALES DEPUIS LE DOSSIER ASSETS
@@ -668,6 +669,7 @@ export const HistoryCard: React.FC<HistoryCardProps> = ({
 export default function HistoryListScreen() {
   const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
+  const { contentContainerStyle, modalSheetStyle } = useResponsive();
   const { coupons, balance, deposit, validateCouponWithResult, deleteCoupon, deleteCoupons } =
     useBetStore();
   const { currentTheme, brandChoice } = useThemeStore();
@@ -1299,7 +1301,7 @@ export default function HistoryListScreen() {
           styles.flatList,
           { backgroundColor: currentTheme.background },
         ]}
-        contentContainerStyle={styles.flatListContent}
+        contentContainerStyle={[styles.flatListContent, contentContainerStyle]}
         showsVerticalScrollIndicator={false}
       />
 
@@ -1321,6 +1323,7 @@ export default function HistoryListScreen() {
           <View
             style={[
               styles.modalSheetContainer,
+              modalSheetStyle,
               { backgroundColor: currentTheme.cardBackground || '#FFFFFF' },
             ]}
           >
@@ -1453,6 +1456,7 @@ export default function HistoryListScreen() {
           <View
             style={[
               styles.modalSheetContainer,
+              modalSheetStyle,
               { backgroundColor: currentTheme.cardBackground || '#FFFFFF', zIndex: 2 },
             ]}
           >
@@ -1506,6 +1510,7 @@ export default function HistoryListScreen() {
           <View
             style={[
               styles.modalSheetContainer,
+              modalSheetStyle,
               { backgroundColor: currentTheme.cardBackground || '#FFFFFF', zIndex: 2 },
             ]}
           >
@@ -1590,6 +1595,7 @@ export default function HistoryListScreen() {
           <View
             style={[
               styles.modalSheetContainer,
+              modalSheetStyle,
               { backgroundColor: currentTheme.cardBackground || '#FFFFFF', zIndex: 2 },
             ]}
           >

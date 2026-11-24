@@ -12,6 +12,7 @@ import * as Clipboard from 'expo-clipboard';
 import Svg, { Path, Circle, Rect } from 'react-native-svg';
 import { useThemeStore } from '../../store/themeStore';
 import { useCouponStore } from '../../store/couponStore';
+import { useResponsive } from '../../utils/responsive';
 
 interface LoadCouponModalProps {
   visible: boolean;
@@ -33,6 +34,7 @@ export const LoadCouponModal: React.FC<LoadCouponModalProps> = ({
   onLoadCoupon,
 }) => {
   const { currentTheme } = useThemeStore();
+  const { modalSheetStyle } = useResponsive();
   const lastSavedCode = useCouponStore((state) => state.lastSavedCode);
   const isDark = currentTheme.isDark;
   const isMelbet = currentTheme.name.toLowerCase().includes('melbet');
@@ -160,7 +162,7 @@ export const LoadCouponModal: React.FC<LoadCouponModalProps> = ({
     >
       <Pressable style={styles.backdrop} onPress={onClose}>
         <Pressable
-          style={styles.bottomStack}
+          style={[styles.bottomStack, modalSheetStyle]}
           onPress={(e) => e.stopPropagation()}
         >
           {/* ================================================================= */}

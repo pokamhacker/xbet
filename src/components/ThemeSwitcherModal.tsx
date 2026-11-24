@@ -90,7 +90,7 @@ export const ThemeSwitcherModal: React.FC<ThemeSwitcherModalProps> = ({
       : '#F8FAFC';
   const headerBg = getHeaderBgColor(currentTheme);
   const statusBarStyle = getStatusBarStyleForTheme(currentTheme, headerBg);
-  const { insets } = useResponsive();
+  const { insets, contentContainerStyle, modalSheetStyle } = useResponsive();
   const topInset = getTopSafeInset(insets.top);
   useSyncTopSafeAreaColor(headerBg, statusBarStyle === 'light-content', visible);
 
@@ -120,7 +120,8 @@ export const ThemeSwitcherModal: React.FC<ThemeSwitcherModalProps> = ({
       onRequestClose={onClose}
       statusBarTranslucent={true}
     >
-      <View style={[styles.safeArea, { backgroundColor: screenBg }]}>
+      <View style={[styles.safeArea, { backgroundColor: screenBg, alignItems: 'center' }]}>
+        <View style={[{ flex: 1, width: '100%' }, modalSheetStyle]}>
         <StatusBar
           animated
           barStyle={statusBarStyle}
@@ -153,7 +154,7 @@ export const ThemeSwitcherModal: React.FC<ThemeSwitcherModalProps> = ({
 
         <ScrollView
           style={styles.scrollView}
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[styles.scrollContent, contentContainerStyle]}
           showsVerticalScrollIndicator={false}
         >
           {/* ===================================================================== */}
@@ -413,6 +414,7 @@ export const ThemeSwitcherModal: React.FC<ThemeSwitcherModalProps> = ({
             );
           })}
         </ScrollView>
+        </View>
       </View>
     </Modal>
   );

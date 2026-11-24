@@ -1,5 +1,5 @@
-import { useMemo } from 'react';
-import { Dimensions, PixelRatio, useWindowDimensions, DimensionValue, ViewStyle } from 'react-native';
+import React, { createContext, useContext, useMemo } from 'react';
+import { Dimensions, PixelRatio, useWindowDimensions, ViewStyle } from 'react-native';
 import { useSafeAreaInsets, EdgeInsets } from 'react-native-safe-area-context';
 
 /**
@@ -7,6 +7,20 @@ import { useSafeAreaInsets, EdgeInsets } from 'react-native-safe-area-context';
  */
 export const BASE_WIDTH = 375;
 export const BASE_HEIGHT = 812;
+
+export interface ResponsiveViewportOverride {
+  width: number;
+  height: number;
+  isDesktopFramed: boolean;
+}
+
+const ResponsiveViewportContext = createContext<ResponsiveViewportOverride | null>(null);
+
+export const ResponsiveViewportProvider: React.FC<{
+  value: ResponsiveViewportOverride;
+  children: React.ReactNode;
+}> = ({ value, children }) =>
+  React.createElement(ResponsiveViewportContext.Provider, { value }, children);
 
 /**
  * Calcul dynamique des dimensions actuelles de la fenêtre
@@ -18,16 +32,17 @@ export const getWindowDimensions = () => Dimensions.get('window');
  */
 export const scale = (size: number): number => {
   const { width, height } = getWindowDimensions();
-  const shortDimension = width < 540 ? width : Math.min(width, height);
-  return (shortDimension / BASE_WIDTH) * size;
+  const effectiveW = width >= 1024 && width > height ? Math.min(480, width) : width;
+  const shortDimension = effectiveW < 540 ? effectiveW : Math.min(effectiveW, height);
+  return (Math.min(shortDimension, 480) / BASE_WIDTH) * size;
 };
 
 /**
  * Mise à l'échelle verticale (Hauteurs, espacements verticaux)
  */
 export const verticalScale = (size: number): number => {
-  const { height } = getWindowDimensions();
-  const longDimension = Math.max(Dimensions.get('window').width, height);
+  const { width, height } = getWindowDimensions();
+  const longDimension = Math.min(Math.max(width, height), 920);
   return (longDimension / BASE_HEIGHT) * size;
 };
 
@@ -48,26 +63,19 @@ export const moderateVerticalScale = (size: number, factor = 0.5): number => {
 
 /**
  * Normalisation de la taille de police avec bornes de sécurité (min/max)
- * pour éviter les textes microscopiques sur petits mobiles ou démesurés sur tablettes.
+ * pour éviter les textes microscopiques sur petits mobiles ou démesurés sur tablettes/desktop.
  */
 export const responsiveFont = (fontSize: number, factor = 0.4): number => {
   const scaled = moderateScale(fontSize, factor);
-  // Borne de sécurité : pas moins de 75% ni plus de 135% de la taille cible
-  const minSize = fontSize * 0.75;
-  const maxSize = fontSize * 1.35;
+  const minSize = fontSize * 0.82;
+  const maxSize = fontSize * 1.18;
   const clamped = Math.min(Math.max(scaled, minSize), maxSize);
   return Math.round(PixelRatio.roundToNearestPixel(clamped));
 };
 
-/**
- * Alias de compatibilité
- */
 export const normalize = (size: number): number => responsiveFont(size);
 export const normalizeFont = (size: number): number => responsiveFont(size);
 
-/**
- * Détection statique des types d'écrans (instantanée)
- */
 export const getIsTablet = (): boolean => {
   const { width, height } = getWindowDimensions();
   const minDim = Math.min(width, height);
@@ -103,28 +111,37 @@ export const SCREEN = {
 
 /**
  * HOOK REACT RESPONSIVE UNIFIÉ (`useResponsive`)
- * Se recalcule automatiquement lors des changements d'orientation, resize de fenêtre et safe areas.
+ * Se recalcule automatiquement lors des changements d'orientation, resize de fenêtre et safe areas,
+ * en tenant compte de la largeur RÉELLE du viewport applicatif (y compris cadre desktop 480px).
  */
 export interface ResponsiveContext {
   width: number;
   height: number;
+  windowWidth: number;
+  windowHeight: number;
+  isDesktopFramed: boolean;
   isPortrait: boolean;
   isLandscape: boolean;
   isSmallDevice: boolean; // < 360px (iPhone SE 1st gen, petits Android)
-  isStandardPhone: boolean; // 360px - 430px (iPhone 11, 12, 13, 14, Galaxy)
-  isLargePhone: boolean; // 430px - 600px (iPhone Pro Max, Galaxy Ultra)
-  isTablet: boolean; // >= 600px / 768px (iPad, Galaxy Tab)
-  isDesktop: boolean; // >= 1024px (Web plein écran)
+  isStandardPhone: boolean; // 360px - 429px (iPhone 11, 12, 13, 14, Galaxy)
+  isLargePhone: boolean; // 430px - 599px (iPhone Pro Max, Galaxy Ultra)
+  isTablet: boolean; // >= 600px / 768px (iPad, Galaxy Tab, hors cadre desktop 480px)
+  isDesktop: boolean; // windowWidth >= 1024px
+  horizontalPadding: number;
   scale: (size: number) => number;
   verticalScale: (size: number) => number;
   moderateScale: (size: number, factor?: number) => number;
   font: (size: number, factor?: number) => number;
   insets: EdgeInsets;
   contentContainerStyle: ViewStyle;
+  modalSheetStyle: ViewStyle;
+  modalDialogStyle: ViewStyle;
 }
 
 export const useResponsive = (): ResponsiveContext => {
-  const { width, height } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const viewportOverride = useContext(ResponsiveViewportContext);
+
   let insets: EdgeInsets;
   try {
     // eslint-disable-next-line react-hooks/rules-of-hooks
@@ -133,55 +150,82 @@ export const useResponsive = (): ResponsiveContext => {
     insets = { top: 0, bottom: 0, left: 0, right: 0 };
   }
 
-  // Sur mobile (width < 600), stabiliser la hauteur pour que l'ouverture/fermeture du clavier virtuel
-  // ne déclenche aucun recalcul ni re-rendu en cascade des écrans et modales.
-  const isLandscape = width > height && width >= 540;
-  const stableHeight = width < 600 ? BASE_HEIGHT : height;
+  const isDesktopFramed =
+    viewportOverride?.isDesktopFramed ?? (windowWidth >= 1024 && windowWidth > windowHeight);
+  const effectiveWidth = viewportOverride?.width ?? (isDesktopFramed ? Math.min(480, windowWidth - 32) : windowWidth);
+  const rawEffectiveHeight = viewportOverride?.height ?? windowHeight;
+
+  // Sur mobile portrait (< 600px), stabiliser la hauteur pour éviter les re-renders en cascade à l'ouverture du clavier virtuel
+  const isLandscape = effectiveWidth > rawEffectiveHeight && effectiveWidth >= 500;
+  const stableHeight = effectiveWidth < 600 && !isLandscape ? BASE_HEIGHT : rawEffectiveHeight;
 
   return useMemo(() => {
     const isPortrait = !isLandscape;
-    const minDim = isLandscape ? Math.min(width, stableHeight) : width;
-    const maxDim = Math.max(width, stableHeight);
+    const minDim = isLandscape ? Math.min(effectiveWidth, stableHeight) : effectiveWidth;
+    const maxDim = Math.max(effectiveWidth, stableHeight);
 
-    const isSmallDevice = minDim < 360;
-    const isStandardPhone = minDim >= 360 && minDim < 430;
-    const isLargePhone = minDim >= 430 && minDim < 600;
-    const isTablet = minDim >= 600 || width >= 768;
-    const isDesktop = width >= 1024;
+    const isSmallDevice = effectiveWidth < 360;
+    const isStandardPhone = effectiveWidth >= 360 && effectiveWidth < 430;
+    const isLargePhone = effectiveWidth >= 430 && effectiveWidth < 600;
+    const isTablet = !isDesktopFramed && (minDim >= 600 || effectiveWidth >= 700);
+    const isDesktop = windowWidth >= 1024;
+
+    // Borner la largeur utilisée pour l'échelle proportionnelle entre 320px et 460px
+    // afin que les icônes et polices restent toujours équilibrés (jamais géants sur tablette/desktop)
+    const scaleReferenceWidth = Math.max(320, Math.min(effectiveWidth, 460));
 
     const dynamicScale = (size: number) => {
-      const base = isLandscape ? minDim : width;
-      return (base / BASE_WIDTH) * size;
+      return (scaleReferenceWidth / BASE_WIDTH) * size;
     };
 
     const dynamicVerticalScale = (size: number) => {
-      const base = isLandscape ? maxDim : Math.max(stableHeight, BASE_HEIGHT);
+      const base = Math.min(Math.max(maxDim, 640), 920);
       return (base / BASE_HEIGHT) * size;
     };
 
     const dynamicModerateScale = (size: number, factor = 0.5) => {
       const s = dynamicScale(size);
-      return size + (s - size) * factor;
+      const result = size + (s - size) * factor;
+      return Math.min(Math.max(result, size * 0.85), size * 1.18);
     };
 
     const dynamicFont = (size: number, factor = 0.35) => {
       const scaled = dynamicModerateScale(size, factor);
-      const min = size * 0.8;
-      const max = isTablet ? size * 1.25 : size * 1.15;
+      const min = size * 0.85;
+      const max = isTablet ? size * 1.16 : size * 1.12;
       const clamped = Math.min(Math.max(scaled, min), max);
       return Math.round(PixelRatio.roundToNearestPixel(clamped));
     };
 
-    // Pour tablettes et écrans larges : centrer le coupon/ticket pour éviter l'étirement excessif
+    const horizontalPadding = isSmallDevice ? 8 : isTablet ? 16 : 12;
+
+    // Pour tablettes et écrans larges : centrer le contenu pour un confort de lecture optimal
     const contentContainerStyle: ViewStyle = {
-      maxWidth: isDesktop ? 680 : isTablet ? 580 : '100%',
+      maxWidth: isDesktopFramed ? '100%' : isDesktop ? 760 : isTablet ? 640 : '100%',
       width: '100%',
       alignSelf: 'center',
     };
 
+    // Contrainte responsive pour toutes les feuilles modales (bottom sheets) même dans un Modal plein écran Web
+    const modalSheetStyle: ViewStyle = {
+      width: '100%',
+      maxWidth: isDesktopFramed ? 480 : isTablet || isDesktop ? 560 : '100%',
+      alignSelf: 'center',
+    };
+
+    // Contrainte responsive pour toutes les boîtes de dialogue centrées
+    const modalDialogStyle: ViewStyle = {
+      width: isSmallDevice ? '94%' : '90%',
+      maxWidth: isDesktopFramed ? 420 : 460,
+      alignSelf: 'center',
+    };
+
     return {
-      width,
+      width: effectiveWidth,
       height: stableHeight,
+      windowWidth,
+      windowHeight,
+      isDesktopFramed,
       isPortrait,
       isLandscape,
       isSmallDevice,
@@ -189,14 +233,28 @@ export const useResponsive = (): ResponsiveContext => {
       isLargePhone,
       isTablet,
       isDesktop,
+      horizontalPadding,
       scale: dynamicScale,
       verticalScale: dynamicVerticalScale,
       moderateScale: dynamicModerateScale,
       font: dynamicFont,
       insets,
       contentContainerStyle,
+      modalSheetStyle,
+      modalDialogStyle,
     };
-  }, [width, stableHeight, isLandscape, insets.top, insets.bottom, insets.left, insets.right]);
+  }, [
+    effectiveWidth,
+    stableHeight,
+    windowWidth,
+    windowHeight,
+    isDesktopFramed,
+    isLandscape,
+    insets.top,
+    insets.bottom,
+    insets.left,
+    insets.right,
+  ]);
 };
 
 export default {
@@ -212,4 +270,5 @@ export default {
   SCREEN_WIDTH,
   SCREEN_HEIGHT,
   useResponsive,
+  ResponsiveViewportProvider,
 };

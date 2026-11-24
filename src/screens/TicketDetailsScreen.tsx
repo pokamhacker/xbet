@@ -18,6 +18,7 @@ import {
   getStatusBarStyleForTheme,
 } from '../theme/themes';
 import { getTopSafeInset, useSyncTopSafeAreaColor } from '../utils/systemTopBar';
+import { useResponsive } from '../utils/responsive';
 import { Ionicons } from '@expo/vector-icons';
 import Svg, { Path, Rect, Circle } from 'react-native-svg';
 import { BackArrowIcon } from '../components/common/BackArrowIcon';
@@ -197,6 +198,7 @@ export default function TicketDetailsScreen({
   const nav = useNavigation<any>();
   const navigation = propNavigation || nav;
   const insets = useSafeAreaInsets();
+  const { contentContainerStyle, modalSheetStyle } = useResponsive();
   const { currentTheme } = useThemeStore();
   const isDark = Boolean(currentTheme?.isDark);
 
@@ -416,7 +418,7 @@ export default function TicketDetailsScreen({
       const homeLogo =
         resolveTeamLogo(homeName) ||
         (rawHomeLogo &&
-        (rawHomeLogo.startsWith('http://') || rawHomeLogo.startsWith('https://')) &&
+        (rawHomeLogo.startsWith('http://') || rawHomeLogo.startsWith('https://') || rawHomeLogo.startsWith('crest:')) &&
         !rawHomeLogo.includes('ui-avatars.com')
           ? rawHomeLogo
           : undefined) ||
@@ -424,7 +426,7 @@ export default function TicketDetailsScreen({
       const awayLogo =
         resolveTeamLogo(awayName) ||
         (rawAwayLogo &&
-        (rawAwayLogo.startsWith('http://') || rawAwayLogo.startsWith('https://')) &&
+        (rawAwayLogo.startsWith('http://') || rawAwayLogo.startsWith('https://') || rawAwayLogo.startsWith('crest:')) &&
         !rawAwayLogo.includes('ui-avatars.com')
           ? rawAwayLogo
           : undefined) ||
@@ -1181,6 +1183,7 @@ export default function TicketDetailsScreen({
         style={[styles.scrollView, { backgroundColor: screenBg }]}
         contentContainerStyle={[
           styles.scrollContent,
+          contentContainerStyle,
           {
             paddingBottom:
               bottomBarHeight + (showDuplicateFooter ? (showSellButton ? 132 : 82) : 28),
@@ -1818,6 +1821,7 @@ export default function TicketDetailsScreen({
             },
           ]}
         >
+          <View style={[{ width: '100%', gap: 9 }, contentContainerStyle]}>
           {showSellButton && (
             <TouchableOpacity
               style={[
@@ -1872,6 +1876,7 @@ export default function TicketDetailsScreen({
               Dupliquer le coupon de pari
             </Text>
           </TouchableOpacity>
+          </View>
         </View>
       )}
 
@@ -1896,16 +1901,19 @@ export default function TicketDetailsScreen({
             onPress={() => setIsMoreModalVisible(false)}
           />
           <View
-            style={{
-              backgroundColor: cardSurfaceBg || (isDark ? '#373F42' : '#FFFFFF'),
-              borderTopLeftRadius: 20,
-              borderTopRightRadius: 20,
-              paddingHorizontal: 18,
-              paddingTop: 14,
-              paddingBottom: Math.max(24, insets.bottom + 14),
-              zIndex: 2,
-              maxHeight: '82%',
-            }}
+            style={[
+              modalSheetStyle,
+              {
+                backgroundColor: cardSurfaceBg || (isDark ? '#373F42' : '#FFFFFF'),
+                borderTopLeftRadius: 20,
+                borderTopRightRadius: 20,
+                paddingHorizontal: 18,
+                paddingTop: 14,
+                paddingBottom: Math.max(24, insets.bottom + 14),
+                zIndex: 2,
+                maxHeight: '82%',
+              },
+            ]}
           >
             <View
               style={{

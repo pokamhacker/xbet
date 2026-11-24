@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
-import { View, Text, StyleSheet, Dimensions } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
+import { useResponsive } from '../../../utils/responsive';
 import Svg, {
   G,
   Path,
@@ -33,9 +34,9 @@ export const CrashCanvas: React.FC<CrashCanvasProps> = ({
   canvasWidth: customWidth,
   canvasHeight: customHeight = 210,
 }) => {
-  const screenWidth = Dimensions.get('window').width;
+  const { width: screenWidth } = useResponsive();
   // Responsive : occupe toute la largeur disponible avec marges
-  const width = customWidth || Math.max(280, Math.min(screenWidth - 24, 520));
+  const width = customWidth || Math.max(260, Math.min(screenWidth - 24, 520));
   const height = customHeight;
 
   // Origine et échelle de la trajectoire

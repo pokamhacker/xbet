@@ -1,18 +1,15 @@
 import React from 'react';
 import {
   StyleSheet,
-  Dimensions,
   StatusBar,
   View,
   ScrollView,
   ViewStyle,
   StyleProp,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useThemeStore } from '../../store/themeStore';
 import { getTopSafeInset, useSystemTopBar } from '../../utils/systemTopBar';
-
-const { width, height } = Dimensions.get('window');
+import { useResponsive } from '../../utils/responsive';
 
 export interface MainLayoutProps {
   children: React.ReactNode;
@@ -36,7 +33,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
   paddingHorizontal,
 }) => {
   const { currentTheme } = useThemeStore();
-  const insets = useSafeAreaInsets();
+  const { insets, contentContainerStyle: responsiveContentStyle, horizontalPadding } = useResponsive();
   const isDark = currentTheme?.isDark;
   const bg = backgroundColor || currentTheme?.background || '#F8FAFC';
   const topInset = getTopSafeInset(insets.top);
@@ -52,7 +49,8 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
       <View
         style={[
           styles.mainContainer,
-          paddingHorizontal !== undefined ? { paddingHorizontal } : null,
+          responsiveContentStyle,
+          { paddingHorizontal: paddingHorizontal !== undefined ? paddingHorizontal : horizontalPadding },
           style,
         ]}
       >
