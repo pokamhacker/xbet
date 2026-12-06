@@ -57,6 +57,21 @@ import { formatCleanOdds } from '../utils/oddsFormatter';
 import { renderCardsWithSuits, generateWinningPokerDraw } from '../utils/pokerGenerator';
 import { PokerFormattedLine } from '../components/poker/PokerSuit3DIcon';
 import { ScoreEditorModal } from '../components/ScoreEditorModal';
+import {
+  OneXBetBonusGiftIcon,
+  OneXBetFootballIcon,
+  OneXBetPokerCardsIcon,
+} from '../components/history/OneXBetIcons';
+import {
+  computeCombineBonusOdd,
+  getCouponPrincipalBadge,
+  getPrincipalLeagueBadge,
+  isBonusEventLike,
+  isFifaCouponLike,
+  isFifaEventLike,
+  isPokerCouponLike,
+  shouldShowCombineBonus,
+} from '../utils/principalLeagues';
 
 // ============================================================================
 // Types
@@ -267,6 +282,8 @@ export default function TicketDetailsScreen({
   const themeNameLower = String(currentTheme?.name || currentTheme?.key || '').toLowerCase();
   const isMelbet = themeNameLower.includes('melbet');
   const isBlack = themeNameLower.includes('black');
+  const is1xBetTheme =
+    themeNameLower === '1xbet' || themeNameLower.startsWith('1xbet');
 
   // Couleurs dynamiques des statuts et badges adaptées à chaque thème
   const primaryActionColor = isDark
@@ -279,9 +296,9 @@ export default function TicketDetailsScreen({
   const accepteColor = isMelbet
     ? (isDark ? '#CC8A1E' : '#E7B12C')
     : (currentTheme?.status?.accepte ||
-       currentTheme?.colors?.accentStatusAccepted ||
-       currentTheme?.primary ||
-       '#4A83C4');
+      currentTheme?.colors?.accentStatusAccepted ||
+      currentTheme?.primary ||
+      '#4A83C4');
   const perduColor =
     currentTheme?.status?.perdu ||
     currentTheme?.colors?.accentRed ||
@@ -291,10 +308,10 @@ export default function TicketDetailsScreen({
   const statusBadgeBg = isPaid
     ? payeColor
     : isLost
-    ? perduColor
-    : isMelbet && isDark
-    ? '#D58412'
-    : accepteColor;
+      ? perduColor
+      : isMelbet && isDark
+        ? '#D58412'
+        : accepteColor;
   const liveBadgeBg = isMelbet
     ? (isDark ? '#F83B37' : '#EF4444')
     : (currentTheme?.colors?.accentRed || currentTheme?.status?.perdu || '#E53935');
@@ -362,8 +379,8 @@ export default function TicketDetailsScreen({
   const statusColor = isPaid
     ? payeColor
     : isLost
-    ? perduColor
-    : accepteColor;
+      ? perduColor
+      : accepteColor;
 
   // Formatage du type
   const isCombine =
@@ -418,16 +435,16 @@ export default function TicketDetailsScreen({
       const homeLogo =
         resolveTeamLogo(homeName) ||
         (rawHomeLogo &&
-        (rawHomeLogo.startsWith('http://') || rawHomeLogo.startsWith('https://') || rawHomeLogo.startsWith('crest:')) &&
-        !rawHomeLogo.includes('ui-avatars.com')
+          (rawHomeLogo.startsWith('http://') || rawHomeLogo.startsWith('https://') || rawHomeLogo.startsWith('crest:')) &&
+          !rawHomeLogo.includes('ui-avatars.com')
           ? rawHomeLogo
           : undefined) ||
         rawHomeLogo;
       const awayLogo =
         resolveTeamLogo(awayName) ||
         (rawAwayLogo &&
-        (rawAwayLogo.startsWith('http://') || rawAwayLogo.startsWith('https://') || rawAwayLogo.startsWith('crest:')) &&
-        !rawAwayLogo.includes('ui-avatars.com')
+          (rawAwayLogo.startsWith('http://') || rawAwayLogo.startsWith('https://') || rawAwayLogo.startsWith('crest:')) &&
+          !rawAwayLogo.includes('ui-avatars.com')
           ? rawAwayLogo
           : undefined) ||
         rawAwayLogo;
@@ -449,8 +466,8 @@ export default function TicketDetailsScreen({
       const evStatus: BetDetailEvent['status'] = evPaid
         ? 'Gain'
         : evLost
-        ? 'Perte'
-        : 'Accepté';
+          ? 'Perte'
+          : 'Accepté';
 
       const sportUpper = String(ev.sport || currentCoupon?.sport || '').toUpperCase();
       const leagueUpper = String(ev.league || currentCoupon?.league || '').toUpperCase();
@@ -547,11 +564,11 @@ export default function TicketDetailsScreen({
       const settledScores =
         !isPoker && !isBonus && !isOutright && (evPaid || evLost)
           ? ensureTwoHalvesScoreFormat({
-              event: ev,
-              rawScoreFinal,
-              rawScoreDetail,
-              isWin: evPaid,
-            })
+            event: ev,
+            rawScoreFinal,
+            rawScoreDetail,
+            isWin: evPaid,
+          })
           : undefined;
 
       const resolvedScoreFinal = settledScores ? settledScores.scoreFinal : rawScoreFinal;
@@ -564,8 +581,8 @@ export default function TicketDetailsScreen({
         league: isPoker
           ? (ev.league || 'TvBet. POKER')
           : isFifa
-          ? (ev.league ? (ev.league.startsWith('FIFA') ? ev.league : `FIFA. ${ev.league}`) : 'FIFA. 5x5 Rush. Superligue')
-          : formatFootballHeader(ev.sport, ev.league),
+            ? (ev.league ? (ev.league.startsWith('FIFA') ? ev.league : `FIFA. ${ev.league}`) : 'FIFA. 5x5 Rush. Superligue')
+            : formatFootballHeader(ev.sport, ev.league),
         date: formattedDate,
         rawDate: ev.date || (ev as any).rawDate,
         startDate: ev.startDate || (ev as any).startDate,
@@ -599,13 +616,52 @@ export default function TicketDetailsScreen({
     });
   }, [currentCoupon, isPaid, isLost]);
 
-  // Nombre d'événements et terminés (s'adapte dynamiquement en fonction des événements terminés Gain / Perte)
-  const hasBonusEvent = events.some((e) => e.isBonus);
-  const nonBonusEvents = events.filter((e) => !e.isBonus);
-  const totalEventsCount = currentCoupon?.eventsCount || events.length;
-  const matchEventsTotal = hasBonusEvent
-    ? Math.max(1, totalEventsCount - 1)
-    : Math.max(1, nonBonusEvents.length || totalEventsCount);
+  // Appliquer strictement la règle du Bonus pari combiné :
+  // Présent sur les combinés à partir de 3 événements, à l'exception des FIFA (et Poker).
+  const displayEvents: BetDetailEvent[] = useMemo(() => {
+    const couponIsFifa = isFifaCouponLike(currentCoupon, events);
+    if (couponIsFifa) {
+      return events.filter((e) => !e.isBonus && !isBonusEventLike(e));
+    }
+
+    const alreadyHasBonus = events.some((e) => e.isBonus || isBonusEventLike(e));
+    const realMatches = events.filter((e) => !e.isBonus && !isBonusEventLike(e));
+
+    if (!alreadyHasBonus && shouldShowCombineBonus(currentCoupon, realMatches)) {
+      const autoBonusOdd = computeCombineBonusOdd(realMatches.length);
+      return [
+        ...events,
+        {
+          id: `ev-auto-bonus-${currentCoupon?.id || 'combine'}`,
+          sport: 'Bonus',
+          league: 'Bonus',
+          date: currentCoupon?.createdAt || '',
+          homeTeam: 'Bonus',
+          awayTeam: '',
+          market: 'Bonus, Bonus pari combiné',
+          odd: formatCleanOdds(autoBonusOdd),
+          status: isPaid ? 'Gain' : isLost ? 'Perte' : 'Accepté',
+          isBonus: true,
+        },
+      ];
+    }
+
+    return events;
+  }, [events, currentCoupon, isPaid, isLost]);
+
+  // Badge principal de l'en-tête (UCL, EPL, LaLiga, Serie A, Europa League, UECL ou "Principaux événements : N")
+  const summaryPrincipalBadge = useMemo(
+    () => getCouponPrincipalBadge(currentCoupon, displayEvents),
+    [currentCoupon, displayEvents]
+  );
+
+  // Nombre d'événements et terminés (ex: Événements : 14 | 0 sur 13 terminés lorsque la carte Bonus est présente)
+  const hasBonusEvent = displayEvents.some((e) => e.isBonus);
+  const nonBonusEvents = displayEvents.filter((e) => !e.isBonus);
+  const matchEventsTotal = Math.max(1, nonBonusEvents.length);
+  const totalEventsCount = hasBonusEvent
+    ? matchEventsTotal + 1
+    : Math.max(matchEventsTotal, currentCoupon?.eventsCount || matchEventsTotal);
   const completedEventsCount = Math.min(
     matchEventsTotal,
     nonBonusEvents.filter((e) => e.status === 'Gain' || e.status === 'Perte').length
@@ -727,12 +783,12 @@ export default function TicketDetailsScreen({
   const allEventsCompleted = completedEventsCount >= matchEventsTotal && matchEventsTotal > 0;
   const showSellButton = Boolean(
     isAccepted &&
-      !isPokerCoupon &&
-      !hasAnyLostEvent &&
-      !allEventsCompleted &&
-      (currentCoupon?.isForSale === true
-        ? true
-        : currentCoupon?.isForSale === false
+    !isPokerCoupon &&
+    !hasAnyLostEvent &&
+    !allEventsCompleted &&
+    (currentCoupon?.isForSale === true
+      ? true
+      : currentCoupon?.isForSale === false
         ? false
         : couponWinProbability >= 0.2)
   );
@@ -768,8 +824,8 @@ export default function TicketDetailsScreen({
   const ticketDate = currentCoupon?.createdAt
     ? formatBetDate(currentCoupon.createdAt)
     : currentCoupon?.matchTime && currentCoupon?.matchDate
-    ? `${currentCoupon.matchDate} (${currentCoupon.matchTime})`
-    : '29.10.2026 (22:23)';
+      ? `${currentCoupon.matchDate} (${currentCoupon.matchTime})`
+      : '29.10.2026 (22:23)';
   const ticketNumber = currentCoupon?.id || (currentCoupon as any)?.ticketNumber || '99755801725';
 
   // 2. Handlers d'action
@@ -796,21 +852,21 @@ export default function TicketDetailsScreen({
       const rawEventsToCopy =
         currentCoupon.events && currentCoupon.events.length > 0
           ? currentCoupon.events.filter(
-              (e) => String(e.sport || '').toUpperCase() !== 'BONUS'
-            )
+            (e) => String(e.sport || '').toUpperCase() !== 'BONUS'
+          )
           : events
-              .filter((ev) => !ev.isBonus)
-              .map((ev, i) => ({
-                id: `ev-dup-${Date.now()}-${i}`,
-                sport: ev.sport || 'Football',
-                league: ev.league || 'LaLiga',
-                date: ev.date || '30.10.2026 (21:00)',
-                homeTeam: { name: ev.homeTeam || 'Barcelone', logo: ev.homeLogo },
-                awayTeam: { name: ev.awayTeam || 'Alavés', logo: ev.awayLogo },
-                prediction: ev.market || '1X2. V1',
-                odd: Number(ev.odd) || 1.4,
-                status: 'Accepté' as const,
-              }));
+            .filter((ev) => !ev.isBonus)
+            .map((ev, i) => ({
+              id: `ev-dup-${Date.now()}-${i}`,
+              sport: ev.sport || 'Football',
+              league: ev.league || 'LaLiga',
+              date: ev.date || '30.10.2026 (21:00)',
+              homeTeam: { name: ev.homeTeam || 'Barcelone', logo: ev.homeLogo },
+              awayTeam: { name: ev.awayTeam || 'Alavés', logo: ev.awayLogo },
+              prediction: ev.market || '1X2. V1',
+              odd: Number(ev.odd) || 1.4,
+              status: 'Accepté' as const,
+            }));
 
       duplicateCoupon(currentCoupon.id);
       duplicateFromCoupon({
@@ -819,7 +875,7 @@ export default function TicketDetailsScreen({
       });
 
       try {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => { });
       } catch {
         // noop
       }
@@ -906,11 +962,11 @@ export default function TicketDetailsScreen({
     if (ev.isFifa) {
       const completeFifa = isFinishedOrResolved
         ? ensureTwoHalvesScoreFormat({
-            event: ev,
-            rawScoreFinal: ev.scoreFinal,
-            rawScoreDetail: ev.scoreDetail,
-            isWin: !isEventLost,
-          })
+          event: ev,
+          rawScoreFinal: ev.scoreFinal,
+          rawScoreDetail: ev.scoreDetail,
+          isWin: !isEventLost,
+        })
         : null;
 
       const resolvedFifaScore = completeFifa
@@ -1024,6 +1080,15 @@ export default function TicketDetailsScreen({
   const statusBarStyle = getStatusBarStyleForTheme(currentTheme, headerBg);
   const topInset = getTopSafeInset(insets.top);
   useSyncTopSafeAreaColor(headerBg, statusBarStyle === 'light-content');
+  const headerBarHeight = 40;
+  const headerNavColor = isDark
+    ? labelGrayColor
+    : currentTheme.colors?.textSecondary || primaryActionColor;
+  const summaryAvatarBg =
+    currentTheme.colors?.filterChipBg || currentTheme.colors?.background;
+  const summaryIconColor =
+    currentTheme.colors?.textSecondary || labelGrayColor;
+  const badgeIconStroke = currentTheme.colors?.primaryText || currentTheme.textWhite;
 
   return (
     <View
@@ -1047,97 +1112,322 @@ export default function TicketDetailsScreen({
           {
             backgroundColor: headerBg,
             paddingTop: topInset,
-            height: 44 + topInset,
+            height: headerBarHeight + topInset,
           },
         ]}
       >
         <TouchableOpacity
           onPress={handleBack}
-          style={styles.headerBtn}
+          style={[styles.headerBtn, { height: headerBarHeight }]}
           hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           accessibilityLabel="Retour"
         >
-          <Svg width={22} height={22} viewBox="0 0 24 24" fill="none">
-            <Path
-              d="M15 19L8 12L15 5"
-              stroke={isDark ? '#98A0A3' : primaryActionColor}
-              strokeWidth={1.9}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </Svg>
+            <Svg width={21} height={21} viewBox="0 0 24 24" fill="none">
+              <Path
+                d="M15 19L8 12L15 5"
+                stroke={headerNavColor}
+                strokeWidth={2}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </Svg>
         </TouchableOpacity>
 
         <View
           style={[
             styles.headerTitleWrap,
-            { top: topInset, height: 44 },
+            { top: topInset, height: headerBarHeight },
           ]}
           pointerEvents="none"
         >
           <Text
             style={[
               styles.headerTitle,
-              { color: isDark ? '#9DA5A8' : currentTheme.textPrimary },
+              {
+                color: isDark
+                    ? labelGrayColor
+                    : is1xBetTheme
+                  ? labelGrayColor
+                : valueWhiteColor,
+              },
             ]}
           >
-            Informations sur le pari
-          </Text>
-        </View>
+          Informations sur le pari
+        </Text>
+      </View>
 
-        <View style={styles.headerActions}>
-          {isAccepted && (
-            <TouchableOpacity
-              style={styles.headerActionBtn}
-              onPress={() => Alert.alert('Notifications', 'Notifications activées pour ce pari.')}
-            >
-              <Svg width={22} height={22} viewBox="0 0 24 24" fill="none">
+      <View style={styles.headerActions}>
+        {isAccepted && (
+          <TouchableOpacity
+            style={styles.headerActionBtn}
+            onPress={() => Alert.alert('Notifications', 'Notifications activées pour ce pari.')}
+          >
+            <OfficialBellIcon
+              size={23}
+              color={headerNavColor}
+            />
+          </TouchableOpacity>
+        )}
+
+        <TouchableOpacity
+          style={styles.headerActionBtn}
+          onPress={handleMore}
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+        >
+          <OfficialThreeDotsIcon
+            size={22}
+            color={headerNavColor}
+          />
+        </TouchableOpacity>
+      </View>
+    </View>
+
+      {/* ================================================================== */ }
+  {/* 1B. BARRE COLLANTE COTES / MISE / GAINS AU SCROLL (COMME LA VIDÉO) */ }
+  {/* ================================================================== */ }
+  <Animated.View
+    pointerEvents={isStickyVisible ? 'auto' : 'none'}
+    style={[
+      styles.stickyFinancialBar,
+      {
+        top: headerBarHeight + topInset,
+        opacity: stickyBarOpacity,
+        backgroundColor: cardSurfaceBg,
+      },
+    ]}
+  >
+    <View style={styles.financialRow}>
+      <Text style={[styles.financialLabel, { color: labelGrayColor }]}>Cotes:</Text>
+      <Text style={[styles.financialValueBold, { color: valueWhiteColor }]}>
+        {formatCleanOdds(currentCoupon?.totalOdds || 1.921)}
+      </Text>
+    </View>
+
+    <View style={styles.financialRow}>
+      <Text style={[styles.financialLabel, { color: labelGrayColor }]}>Mise:</Text>
+      <Text style={[styles.financialValueBold, { color: valueWhiteColor }]}>{stakeFormatted}</Text>
+    </View>
+
+    {isAccepted && (
+      <View style={styles.financialRow}>
+        <Text style={[styles.financialLabel, { color: labelGrayColor }]}>Gains potentiels:</Text>
+        <Text style={[styles.financialValueBold, { color: valueWhiteColor }]}>{potentialPayoutFormatted}</Text>
+      </View>
+    )}
+
+    {isPaid && (
+      <View style={styles.financialRow}>
+        <Text style={[styles.financialLabel, { color: labelGrayColor }]}>Gains:</Text>
+        <Text style={[styles.financialValueBold, { color: payeColor }]}>
+          {actualPayoutFormatted}
+        </Text>
+      </View>
+    )}
+
+    {isLost && (
+      <View style={styles.financialRow}>
+        <Text style={[styles.financialLabel, { color: labelGrayColor }]}>Statut:</Text>
+        <Text style={[styles.financialValueBold, { color: perduColor }]}>
+          Perdu
+        </Text>
+      </View>
+    )}
+  </Animated.View>
+
+  {/* ================================================================== */ }
+  {/* 2. CONTENU DÉFILANT                                               */ }
+  {/* ================================================================== */ }
+  <Animated.ScrollView
+    style={[styles.scrollView, { backgroundColor: screenBg }]}
+    contentContainerStyle={[
+      styles.scrollContent,
+      contentContainerStyle,
+      {
+        paddingBottom:
+          bottomBarHeight + (showDuplicateFooter ? (showSellButton ? 132 : 82) : 28),
+      },
+    ]}
+    keyboardShouldPersistTaps="always"
+    keyboardDismissMode="none"
+    showsVerticalScrollIndicator={false}
+    onScroll={Animated.event(
+      [{ nativeEvent: { contentOffset: { y: scrollY } } }],
+      {
+        useNativeDriver: false,
+        listener: (event: any) => {
+          const offsetY = event.nativeEvent.contentOffset.y;
+          if (offsetY > 75 && !isStickyVisible) {
+            setIsStickyVisible(true);
+          } else if (offsetY <= 75 && isStickyVisible) {
+            setIsStickyVisible(false);
+          }
+        },
+      }
+    )}
+    scrollEventThrottle={16}
+  >
+    {/* ================================================================ */}
+    {/* BLOC RÉSUMÉ SUPÉRIEUR                                            */}
+    {/* ================================================================ */}
+    <View
+      style={[
+        styles.summaryCard,
+        { backgroundColor: cardSurfaceBg, overflow: 'hidden' },
+      ]}
+    >
+      {/* En-tête du ticket : Avatar + Type + Date + Badge Principaux événements / En direct */}
+      <View style={styles.summaryHeaderRow}>
+        <View style={styles.avatarWrap}>
+          <View
+            style={[
+              styles.avatarCircle,
+              {
+                backgroundColor: summaryAvatarBg,
+              },
+            ]}
+          >
+            {isPokerCoupon ? (
+              <OneXBetPokerCardsIcon
+                size={26}
+                color={summaryIconColor}
+                cutoutColor={summaryAvatarBg}
+              />
+            ) : isCombine ? (
+              <Image
+                source={ASSET_ICONS.combine}
+                style={[
+                  styles.avatarIconCombine,
+                  {
+                    tintColor: summaryIconColor,
+                  },
+                ]}
+                resizeMode="contain"
+              />
+            ) : isFifaCoupon ? (
+              <Image
+                source={ASSET_ICONS.fifa}
+                style={[
+                  styles.avatarIconFifa,
+                  { tintColor: summaryIconColor },
+                ]}
+                resizeMode="contain"
+              />
+            ) : (
+              <OneXBetFootballIcon
+                size={26}
+                color={summaryIconColor}
+              />
+            )}
+          </View>
+
+          {/* Badge de vérification superposé en bas à droite */}
+          <View
+            style={[
+              styles.statusMiniDot,
+              {
+                backgroundColor: statusBadgeBg,
+                borderColor: cardSurfaceBg,
+                borderWidth: 1.8,
+              },
+            ]}
+          >
+            {(isAccepted || isPaid) && (
+              <Svg width={9.5} height={9.5} viewBox="0 0 12 12" fill="none" style={{ width: 9.5, height: 9.5 }}>
                 <Path
-                  d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"
-                  stroke={headerRightIconColor}
-                  strokeWidth={1.8}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-                <Path
-                  d="M13.73 21a2 2 0 0 1-3.46 0"
-                  stroke={headerRightIconColor}
-                  strokeWidth={1.8}
+                  d="M2.5 6.2L5 8.6L9.6 3.6"
+                  stroke={badgeIconStroke}
+                  strokeWidth={2.1}
                   strokeLinecap="round"
                   strokeLinejoin="round"
                 />
               </Svg>
-            </TouchableOpacity>
-          )}
-
-          <TouchableOpacity
-            style={styles.headerActionBtn}
-            onPress={handleMore}
-            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-          >
-            <Svg width={22} height={22} viewBox="0 0 22 22" fill="none">
-              <Circle cx="3.5" cy="11" r="2.1" fill={headerRightIconColor} />
-              <Circle cx="11" cy="11" r="2.1" fill={headerRightIconColor} />
-              <Circle cx="18.5" cy="11" r="2.1" fill={headerRightIconColor} />
-            </Svg>
-          </TouchableOpacity>
+            )}
+            {isLost && (
+              <Svg width={9} height={9} viewBox="0 0 12 12" fill="none" style={{ width: 9, height: 9 }}>
+                <Rect x="2.5" y="5" width="7" height="2" rx="1" fill={badgeIconStroke} />
+              </Svg>
+            )}
+          </View>
         </View>
+
+        <View style={styles.summaryMetaCol}>
+          <Text style={[styles.summaryDateText, { color: labelGrayColor }]}>
+            {ticketDate}
+          </Text>
+          <Text style={[styles.summaryTypeText, { color: valueWhiteColor }]}>
+            {typeLabel}
+          </Text>
+          <Text
+            style={[
+              styles.summaryNumberText,
+              { color: isDark ? valueWhiteColor : labelGrayColor },
+            ]}
+          >
+            № {ticketNumber}
+          </Text>
+        </View>
+
+        {/* Badge Principaux événements (UCL, EPL, LaLiga, Serie A, Europa League, UECL) ou En direct */}
+        {displayEvents.some((e) => {
+          if (e.isBonus) return false;
+          const prog = getEventLiveProgress(e, currentTime);
+          const evSettled =
+            e.status === 'Gain' ||
+            e.status === 'gagne' ||
+            e.status === 'Perte' ||
+            e.status === 'perdu' ||
+            isPaid ||
+            isLost;
+          const evFifa = isFifaEventLike(e);
+          const evPoker = Boolean(
+            e.isPoker ||
+            String(e.sport || '').toUpperCase().includes('POKER') ||
+            String(e.sport || '').toUpperCase().includes('TVBET')
+          );
+          return (!evSettled && (evFifa || evPoker || prog.isLive)) || prog.isLive;
+        }) ? (
+          <View style={[styles.liveRedBadge, { backgroundColor: liveBadgeBg }]}>
+            <View style={styles.liveRedBadgeDot} />
+            <Text style={styles.liveRedBadgeText}>En direct</Text>
+          </View>
+        ) : summaryPrincipalBadge ? (
+          <View style={styles.leagueBadge}>
+            <Text style={styles.leagueBadgeText}>{summaryPrincipalBadge}</Text>
+          </View>
+        ) : null}
       </View>
 
-      {/* ================================================================== */}
-      {/* 1B. BARRE COLLANTE COTES / MISE / GAINS AU SCROLL (COMME LA VIDÉO) */}
-      {/* ================================================================== */}
-      <Animated.View
-        pointerEvents={isStickyVisible ? 'auto' : 'none'}
+      {/* Séparateur horizontal supérieur */}
+      <View
         style={[
-          styles.stickyFinancialBar,
-          {
-            top: 44 + topInset,
-            opacity: stickyBarOpacity,
-            backgroundColor: cardSurfaceBg,
-          },
+          styles.thinDivider,
+          { backgroundColor: dividerColor },
         ]}
-      >
+      />
+
+      {/* Conteneur des lignes financières */}
+      <View style={styles.financialBlockContainer}>
+        {/* Ligne Événements si Combiné */}
+        {(isCombine || totalEventsCount > 1) && (
+          <View style={styles.eventsRowContainer}>
+            <View style={styles.eventsLeftGroup}>
+              <View style={{ marginRight: 8 }}>
+                <OfficialLayersIcon
+                  size={16}
+                  color={labelGrayColor}
+                />
+              </View>
+              <Text style={[styles.eventsCountText, { color: valueWhiteColor }]}>
+                Événements : {totalEventsCount}
+              </Text>
+            </View>
+            <Text style={[styles.eventsFinishedText, { color: valueWhiteColor }]}>
+              {completedEventsCount} sur {matchEventsTotal} terminés
+            </Text>
+          </View>
+        )}
+
+        {/* Lignes Financières */}
         <View style={styles.financialRow}>
           <Text style={[styles.financialLabel, { color: labelGrayColor }]}>Cotes:</Text>
           <Text style={[styles.financialValueBold, { color: valueWhiteColor }]}>
@@ -1147,681 +1437,449 @@ export default function TicketDetailsScreen({
 
         <View style={styles.financialRow}>
           <Text style={[styles.financialLabel, { color: labelGrayColor }]}>Mise:</Text>
-          <Text style={[styles.financialValueBold, { color: valueWhiteColor }]}>{stakeFormatted}</Text>
+          <Text style={[styles.financialValueBold, { color: valueWhiteColor }]}>
+            {stakeFormatted}
+          </Text>
         </View>
 
+        {/* Ligne Gains potentiels (si Accepté) ou Gains (si Payé) */}
         {isAccepted && (
           <View style={styles.financialRow}>
-            <Text style={[styles.financialLabel, { color: labelGrayColor }]}>Gains potentiels:</Text>
-            <Text style={[styles.financialValueBold, { color: valueWhiteColor }]}>{potentialPayoutFormatted}</Text>
+            <Text style={[styles.financialLabel, { color: labelGrayColor }]}>
+              Gains potentiels:
+            </Text>
+            <Text style={[styles.financialValueBold, { color: valueWhiteColor }]}>
+              {potentialPayoutFormatted}
+            </Text>
           </View>
         )}
 
         {isPaid && (
           <View style={styles.financialRow}>
             <Text style={[styles.financialLabel, { color: labelGrayColor }]}>Gains:</Text>
-            <Text style={[styles.financialValueBold, { color: payeColor }]}>
-              {actualPayoutFormatted}
-            </Text>
+              <Text style={[styles.financialValueBold, { color: payeColor }]}>
+                {actualPayoutFormatted}
+              </Text>
           </View>
         )}
 
-        {isLost && (
-          <View style={styles.financialRow}>
-            <Text style={[styles.financialLabel, { color: labelGrayColor }]}>Statut:</Text>
-            <Text style={[styles.financialValueBold, { color: perduColor }]}>
-              Perdu
-            </Text>
-          </View>
-        )}
-      </Animated.View>
-
-      {/* ================================================================== */}
-      {/* 2. CONTENU DÉFILANT                                               */}
-      {/* ================================================================== */}
-      <Animated.ScrollView
-        style={[styles.scrollView, { backgroundColor: screenBg }]}
-        contentContainerStyle={[
-          styles.scrollContent,
-          contentContainerStyle,
-          {
-            paddingBottom:
-              bottomBarHeight + (showDuplicateFooter ? (showSellButton ? 132 : 82) : 28),
-          },
-        ]}
-        keyboardShouldPersistTaps="always"
-        keyboardDismissMode="none"
-        showsVerticalScrollIndicator={false}
-        onScroll={Animated.event(
-          [{ nativeEvent: { contentOffset: { y: scrollY } } }],
-          {
-            useNativeDriver: false,
-            listener: (event: any) => {
-              const offsetY = event.nativeEvent.contentOffset.y;
-              if (offsetY > 75 && !isStickyVisible) {
-                setIsStickyVisible(true);
-              } else if (offsetY <= 75 && isStickyVisible) {
-                setIsStickyVisible(false);
-              }
-            },
-          }
-        )}
-        scrollEventThrottle={16}
-      >
-        {/* ================================================================ */}
-        {/* BLOC RÉSUMÉ SUPÉRIEUR                                            */}
-        {/* ================================================================ */}
-        <View
-          style={[
-            styles.summaryCard,
-            { backgroundColor: cardSurfaceBg, overflow: 'hidden' },
-          ]}
-        >
-          {/* En-tête du ticket : Avatar + Type + Date + Badge • En direct */}
-          <View style={styles.summaryHeaderRow}>
-            <View style={styles.avatarWrap}>
-              <View
-                style={[
-                  styles.avatarCircle,
-                  {
-                    backgroundColor:
-                      (currentTheme as any).surfaceSecondary ||
-                      (isDark ? 'rgba(255,255,255,0.08)' : '#E9EFF6'),
-                  },
-                ]}
-              >
-                <Image
-                  source={
-                    isPokerCoupon
-                      ? ASSET_ICONS.poker
-                      : isCombine
-                      ? ASSET_ICONS.combine
-                      : isFifaCoupon
-                      ? ASSET_ICONS.fifa
-                      : ASSET_ICONS.football
-                  }
-                  style={[
-                    isPokerCoupon
-                      ? styles.avatarIconPoker
-                      : isCombine
-                      ? styles.avatarIconCombine
-                      : isFifaCoupon
-                      ? styles.avatarIconFifa
-                      : styles.avatarIcon,
-                    {
-                      tintColor: isPokerCoupon
-                        ? (currentTheme as any).iconSlate || (isDark ? '#8A9DB0' : '#5C7690')
-                        : currentTheme.textSecondary || (isDark ? '#8A9DB0' : '#6E849B'),
-                    },
-                  ]}
-                  resizeMode="contain"
-                />
-              </View>
-
-              {/* Badge de vérification superposé en bas à droite (identique au matin) */}
-              <View
-                style={[
-                  styles.statusMiniDot,
-                  {
-                    backgroundColor: isPaid
-                      ? '#52B76E'
-                      : isLost
-                      ? (currentTheme.status?.perdu || '#E74C3C')
-                      : (currentTheme.status?.accepte || currentTheme.primary || '#4A8FE7'),
-                    borderColor: cardSurfaceBg || currentTheme.cardBackground || '#FFFFFF',
-                    borderWidth: 1.5,
-                  },
-                ]}
-              >
-                {(isAccepted || isPaid) && (
-                  <Svg width={9.5} height={9.5} viewBox="0 0 12 12" fill="none" style={{ width: 9.5, height: 9.5 }}>
-                    <Path
-                      d="M2.5 6.2L5 8.6L9.6 3.6"
-                      stroke="#FFFFFF"
-                      strokeWidth={2}
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </Svg>
-                )}
-                {isLost && (
-                  <Svg width={8.5} height={8.5} viewBox="0 0 12 12" fill="none" style={{ width: 8.5, height: 8.5 }}>
-                    <Rect x="2.5" y="5" width="7" height="2" rx="1" fill="#FFFFFF" />
-                  </Svg>
-                )}
-              </View>
-            </View>
-
-            <View style={styles.summaryMetaCol}>
-              <Text style={[styles.summaryDateText, { color: labelGrayColor }]}>
-                {ticketDate}
-              </Text>
-              <Text style={[styles.summaryTypeText, { color: valueWhiteColor }]}>
-                {typeLabel}
-              </Text>
-              <Text
-                style={[
-                  styles.summaryNumberText,
-                  { color: isDark ? '#D5E0E5' : '#557089' },
-                ]}
-              >
-                № {ticketNumber}
-              </Text>
-            </View>
-
-            {/* Badge • En direct rouge (sur événements FIFA ou Poker quand Accepté/Live, ou tout événement en direct) */}
-            {(events.some((e) => {
-              if (e.isBonus) return false;
-              const prog = getEventLiveProgress(e, currentTime);
-              const evSettled =
-                e.status === 'Gain' ||
-                e.status === 'gagne' ||
-                e.status === 'Perte' ||
-                e.status === 'perdu' ||
-                isPaid ||
-                isLost;
-              const evFifa = Boolean(
-                e.isFifa ||
-                  e.sport === 'FIFA' ||
-                  String(e.league || '').toUpperCase().startsWith('FIFA') ||
-                  String(e.league || '').toUpperCase().includes('FIFA')
-              );
-              const evPoker = Boolean(
-                e.isPoker ||
-                  String(e.sport || '').toUpperCase().includes('POKER') ||
-                  String(e.sport || '').toUpperCase().includes('TVBET')
-              );
-              // Le badge live apparaît sur les événements FIFA et Poker quand le statut est accepté, ou sur tout événement live
-              return (!evSettled && (evFifa || evPoker || prog.isLive)) || prog.isLive;
-            })) ? (
-              <View style={[styles.liveRedBadge, { backgroundColor: liveBadgeBg }]}>
-                <View style={styles.liveRedBadgeDot} />
-                <Text style={styles.liveRedBadgeText}>En direct</Text>
-              </View>
-            ) : currentCoupon?.badge === 'Serie A' ? (
-              <View style={styles.leagueBadge}>
-                <Text style={styles.leagueBadgeText}>Serie A</Text>
-              </View>
-            ) : null}
-          </View>
-
-          {/* Séparateur horizontal supérieur (height: 1, #454E53, marginHorizontal: 15, marginTop: 10, marginBottom: 6) */}
-          <View
+        {/* Ligne Statut */}
+        <View style={styles.financialRow}>
+          <Text style={[styles.financialLabel, { color: labelGrayColor }]}>Statut:</Text>
+          <Text
             style={[
-              styles.thinDivider,
-              { backgroundColor: dividerColor },
+              styles.financialValueStatus,
+              { color: statusColor },
             ]}
-          />
+          >
+            {statusLabel}
+          </Text>
+        </View>
+      </View>
+    </View>
 
-          {/* Conteneur des lignes financières (paddingHorizontal: 15, paddingBottom: 11) */}
-          <View style={styles.financialBlockContainer}>
-            {/* Ligne Événements si Combiné */}
-            {(isCombine || totalEventsCount > 1) && (
-              <View style={styles.eventsRowContainer}>
-                <View style={styles.eventsLeftGroup}>
-                  <View style={{ marginRight: 8 }}>
-                    <OfficialLayersIcon
-                      size={16}
-                      color={labelGrayColor}
-                    />
-                  </View>
-                  <Text style={[styles.eventsCountText, { color: valueWhiteColor }]}>
-                    Événements : {totalEventsCount}
-                  </Text>
-                </View>
-                <Text style={[styles.eventsFinishedText, { color: valueWhiteColor }]}>
-                  {completedEventsCount} sur {matchEventsTotal} terminés
-                </Text>
+    {/* ================================================================ */}
+    {/* CARTES DES ÉVÉNEMENTS / SÉLECTIONS                                */}
+    {/* ================================================================ */}
+    {displayEvents.map((ev, index) => {
+      // Chaque événement possède son statut propre (Accepté / Perdu / Gain) indépendamment des autres
+      const isEventGain = ev.status === 'Gain' || ev.status === 'gagne';
+      const isEventPerte = ev.status === 'Perte' || ev.status === 'perdu';
+      const isEventSettled = isEventGain || isEventPerte;
+      const eventStatusLabel = isEventGain ? 'Gain' : isEventPerte ? 'Perte' : 'Accepté';
+      const eventStatusColor = isEventGain ? payeColor : isEventPerte ? perduColor : accepteColor;
+
+      // Machine à États Temporelle en temps réel (PRE_MATCH -> LIVE -> FINISHED) via currentTime (1000ms)
+      const liveProgress = getEventLiveProgress(ev, currentTime);
+      const isFifaEvent = isFifaEventLike(ev);
+
+      // État C : Terminé ou événement résolu (Gain / Payé / Perte)
+      const isEventFinished = isEventSettled || liveProgress.isFinished;
+      // État B : En direct uniquement lorsque l'heure de début est atteinte (now >= startTime et now < startTime + durationSeconds, non terminé)
+      const isEventLive = !isEventFinished && liveProgress.isLive;
+      // État A : Avant le début de l'événement (now < startTime et non terminé)
+      const isPreMatch = !isEventFinished && !isEventLive;
+
+      const hasEventStarted = !isPreMatch;
+      const showElapsedRow = isEventLive;
+      const elapsedSec = liveProgress.elapsedSeconds;
+
+      // Format exact DD.MM.YYYY (HH:mm) conforme à detail.mp4 (ex: 28.11.2026 (20:45))
+      const displayDate = ev.matchDate && ev.matchTime
+        ? `${ev.matchDate} (${ev.matchTime})`
+        : formatBetDate(ev.rawDate || ev.date) || formatFrenchEventDate(ev.rawDate || ev.date);
+
+      const isStandardMatch = !ev.isPoker && !ev.isBonus && !ev.isOutright;
+
+      const liveAdaptiveScore =
+        isStandardMatch && isEventLive
+          ? computeAdaptiveLiveScore({
+            marketLabel: ev.market,
+            elapsedSeconds: elapsedSec,
+            durationSeconds: liveProgress.durationSeconds,
+            isFifa: isFifaEvent,
+          })
+          : null;
+
+      const finishedFormattedScore =
+        isStandardMatch && isEventFinished
+          ? ensureTwoHalvesScoreFormat({
+            event: ev,
+            rawScoreFinal: ev.scoreFinal,
+            rawScoreDetail: ev.scoreDetail,
+            isWin: !isEventPerte,
+          })
+          : null;
+
+      const effectiveScoreFinal = isPreMatch
+        ? undefined
+        : isEventLive
+          ? ev.scoreFinal || liveAdaptiveScore?.mainScore || '0:0'
+          : finishedFormattedScore?.scoreFinal || ev.scoreFinal;
+
+      const effectiveScoreDetail = isPreMatch
+        ? undefined
+        : isEventLive
+          ? ev.scoreDetail || liveAdaptiveScore?.detailedScore || '0:0 (0:0)'
+          : finishedFormattedScore?.scoreDetail || ev.scoreDetail;
+
+      const showEventLiveBadge =
+        (!isEventFinished && (isFifaEvent || ev.isPoker)) ||
+        (isFifaEvent && hasEventStarted) ||
+        isEventLive;
+
+      const evPrincipalBadge = getPrincipalLeagueBadge(ev);
+
+      // Rendu dédié pour la carte Bonus (identique à detail.mp4)
+      if (ev.isBonus) {
+        return (
+          <View
+            key={ev.id || index}
+            style={[styles.eventCard, { backgroundColor: cardSurfaceBg }]}
+          >
+            <View style={styles.bonusCardHeader}>
+              <View style={styles.eventSportIconWrap}>
+                <OneXBetBonusGiftIcon size={24} color={isDark ? labelGrayColor : '#7990A6'} />
               </View>
-            )}
-
-            {/* Lignes Financières */}
-            <View style={styles.financialRow}>
-              <Text style={[styles.financialLabel, { color: labelGrayColor }]}>Cotes:</Text>
-              <Text style={[styles.financialValueBold, { color: valueWhiteColor }]}>
-                {formatCleanOdds(currentCoupon?.totalOdds || 1.921)}
+              <Text style={[styles.bonusHeaderTitle, { color: labelGrayColor }]}>
+                Bonus
               </Text>
             </View>
 
-            <View style={styles.financialRow}>
-              <Text style={[styles.financialLabel, { color: labelGrayColor }]}>Mise:</Text>
-              <Text style={[styles.financialValueBold, { color: valueWhiteColor }]}>
-                {stakeFormatted}
+            <View style={styles.bonusCenterBox}>
+              <Text style={[styles.bonusCenterTitle, { color: valueWhiteColor }]}>
+                {ev.market || 'Bonus, Bonus pari combiné'}
               </Text>
             </View>
 
-            {/* Ligne Gains potentiels (si Accepté) ou Gains (si Payé) */}
-            {isAccepted && (
-              <View style={styles.financialRow}>
-                <Text style={[styles.financialLabel, { color: labelGrayColor }]}>
-                  Gains potentiels:
-                </Text>
-                <Text style={[styles.financialValueBold, { color: valueWhiteColor }]}>
-                  {potentialPayoutFormatted}
-                </Text>
-              </View>
-            )}
+            <View
+              style={[
+                styles.eventInternalDivider,
+                { backgroundColor: dividerColor },
+              ]}
+            />
 
-            {isPaid && (
-              <View style={styles.financialRow}>
-                <Text style={[styles.financialLabel, { color: labelGrayColor }]}>Gains:</Text>
-                <Text style={[styles.financialValueBold, { color: payeColor, fontWeight: '600' }]}>
-                  {actualPayoutFormatted}
-                </Text>
-              </View>
-            )}
-
-            {/* Ligne Statut */}
-            <View style={styles.financialRow}>
-              <Text style={[styles.financialLabel, { color: labelGrayColor }]}>Statut:</Text>
-              <Text
-                style={[
-                  styles.financialValueStatus,
-                  { color: statusColor },
-                ]}
-              >
-                {statusLabel}
+            <View style={styles.bonusFooterBox}>
+              <Text style={[styles.eventMarketName, { color: valueWhiteColor }]}>
+                Bonus
+              </Text>
+              <Text style={[styles.eventOddText, { color: valueWhiteColor }]}>
+                {ev.odd}
               </Text>
             </View>
           </View>
-        </View>
+        );
+      }
 
-        {/* ================================================================ */}
-        {/* CARTES DES ÉVÉNEMENTS / SÉLECTIONS                                */}
-        {/* ================================================================ */}
-        {events.map((ev, index) => {
-          // Chaque événement possède son statut propre (Accepté / Perdu / Gain) indépendamment des autres
-          const isEventGain = ev.status === 'Gain' || ev.status === 'gagne';
-          const isEventPerte = ev.status === 'Perte' || ev.status === 'perdu';
-          const isEventSettled = isEventGain || isEventPerte;
-          const eventStatusLabel = isEventGain ? 'Gain' : isEventPerte ? 'Perte' : 'Accepté';
-          const eventStatusColor = isEventGain ? payeColor : isEventPerte ? perduColor : accepteColor;
+      return (
+        <TouchableOpacity
+          key={ev.id || index}
+          activeOpacity={0.88}
+          onPress={() => handlePressEvent(ev)}
+          onLongPress={() => {
+            setSelectedEventIdForEdit(ev.id || null);
+            setIsScoreModalVisible(true);
+          }}
+          delayLongPress={260}
+          style={[styles.eventCard, { backgroundColor: cardSurfaceBg }]}
+        >
+          {/* Badge • En direct ou Badge Ligue Principale (UCL, EPL, LaLiga, Serie A, Europa League, UECL) */}
+          {showEventLiveBadge ? (
+            <View style={[styles.cardCornerLiveBadge, { backgroundColor: liveBadgeBg }]}>
+              <View style={styles.liveRedBadgeDot} />
+              <Text style={styles.liveRedBadgeText}>En direct</Text>
+            </View>
+          ) : evPrincipalBadge ? (
+            <View style={styles.cardCornerLeagueBadge}>
+              <Text style={styles.leagueBadgeText}>{evPrincipalBadge}</Text>
+            </View>
+          ) : null}
 
-          // Machine à États Temporelle en temps réel (PRE_MATCH -> LIVE -> FINISHED) via currentTime (1000ms)
-          const liveProgress = getEventLiveProgress(ev, currentTime);
-          const isFifaEvent = Boolean(
-            ev.isFifa ||
-              ev.sport === 'FIFA' ||
-              String(ev.league || '').toLowerCase().includes('fifa') ||
-              String(ev.league || '').toUpperCase().startsWith('FIFA')
-          );
-
-          // État C : Terminé ou événement résolu (Gain / Payé / Perte)
-          const isEventFinished = isEventSettled || liveProgress.isFinished;
-          // État B : En direct uniquement lorsque l'heure de début est atteinte (now >= startTime et now < startTime + durationSeconds, non terminé)
-          const isEventLive = !isEventFinished && liveProgress.isLive;
-          // État A : Avant le début de l'événement (now < startTime et non terminé)
-          const isPreMatch = !isEventFinished && !isEventLive;
-
-          const hasEventStarted = !isPreMatch;
-          const showElapsedRow = isEventLive;
-          const elapsedSec = liveProgress.elapsedSeconds;
-
-          const displayDate = isEventLive || (isFifaEvent && hasEventStarted)
-            ? ev.matchDate && ev.matchTime
-              ? `${ev.matchDate} (${ev.matchTime})`
-              : formatBetDate(ev.rawDate || ev.date)
-            : formatFrenchEventDate(ev.rawDate || ev.date);
-
-          const isStandardMatch = !ev.isPoker && !ev.isBonus && !ev.isOutright;
-
-          const liveAdaptiveScore =
-            isStandardMatch && isEventLive
-              ? computeAdaptiveLiveScore({
-                  marketLabel: ev.market,
-                  elapsedSeconds: elapsedSec,
-                  durationSeconds: liveProgress.durationSeconds,
-                  isFifa: isFifaEvent,
-                })
-              : null;
-
-          const finishedFormattedScore =
-            isStandardMatch && isEventFinished
-              ? ensureTwoHalvesScoreFormat({
-                  event: ev,
-                  rawScoreFinal: ev.scoreFinal,
-                  rawScoreDetail: ev.scoreDetail,
-                  isWin: !isEventPerte,
-                })
-              : null;
-
-          const effectiveScoreFinal = isPreMatch
-            ? undefined
-            : isEventLive
-            ? ev.scoreFinal || liveAdaptiveScore?.mainScore || '0:0'
-            : finishedFormattedScore?.scoreFinal || ev.scoreFinal;
-
-          const effectiveScoreDetail = isPreMatch
-            ? undefined
-            : isEventLive
-            ? ev.scoreDetail || liveAdaptiveScore?.detailedScore || '0:0 (0:0)'
-            : finishedFormattedScore?.scoreDetail || ev.scoreDetail;
-
-          // Logique d'affichage du badge • En direct identique à avant :
-          // Sur les événements FIFA ou Poker quand statut non terminé, ou FIFA démarré, ou tout événement en direct (startTime <= now < startTime + duration)
-          const showEventLiveBadge =
-            (!isEventFinished && (isFifaEvent || ev.isPoker)) ||
-            (isFifaEvent && hasEventStarted) ||
-            isEventLive;
-
-          // Rendu dédié pour la carte Bonus
-          if (ev.isBonus) {
-            return (
-              <View
-                key={ev.id || index}
-                style={[styles.eventCard, { backgroundColor: cardSurfaceBg }]}
-              >
-                <View style={styles.bonusCardHeader}>
-                  <View style={styles.eventSportIconWrap}>
-                    <BonusGiftIcon size={24} color={labelGrayColor} />
-                  </View>
-                  <Text style={[styles.bonusHeaderTitle, { color: labelGrayColor }]}>
-                    Bonus
-                  </Text>
-                </View>
-
-                <View style={styles.bonusCenterBox}>
-                  <Text style={[styles.bonusCenterTitle, { color: valueWhiteColor }]}>
-                    {ev.market || 'Bonus, Bonus pari combiné'}
-                  </Text>
-                </View>
-
-                <View
-                  style={[
-                    styles.eventInternalDivider,
-                    { backgroundColor: dividerColor },
-                  ]}
-                />
-
-                <View style={styles.bonusFooterBox}>
-                  <Text style={[styles.eventMarketName, { color: valueWhiteColor }]}>
-                    Bonus
-                  </Text>
-                  <Text style={[styles.eventOddText, { color: valueWhiteColor }]}>
-                    {ev.odd}
-                  </Text>
-                </View>
-              </View>
-            );
-          }
-
-          return (
-            <TouchableOpacity
-              key={ev.id || index}
-              activeOpacity={0.88}
-              onPress={() => handlePressEvent(ev)}
-              onLongPress={() => {
-                setSelectedEventIdForEdit(ev.id || null);
-                setIsScoreModalVisible(true);
-              }}
-              delayLongPress={260}
-              style={[styles.eventCard, { backgroundColor: cardSurfaceBg }]}
-            >
-              {/* Badge • En direct positionné en absolu à l'angle supérieur droit (adapté au thème) */}
-              {showEventLiveBadge ? (
-                <View style={[styles.cardCornerLiveBadge, { backgroundColor: liveBadgeBg }]}>
-                  <View style={styles.liveRedBadgeDot} />
-                  <Text style={styles.liveRedBadgeText}>En direct</Text>
-                </View>
-              ) : ev.badge === 'Serie A' ? (
-                <View style={[styles.leagueBadge, { position: 'absolute', top: 6, right: 6, zIndex: 5 }]}>
-                  <Text style={styles.leagueBadgeText}>Serie A</Text>
-                </View>
-              ) : null}
-
-              {/* En-tête de la compétition avec badge depuis assets/icons */}
-              <View style={styles.eventCardHeader}>
-                <View style={styles.eventSportIconWrap}>
+          {/* En-tête de la compétition avec icône vectorielle nette */}
+          <View style={styles.eventCardTopPad}>
+            <View style={styles.eventCardHeader}>
+              <View style={styles.eventSportIconWrap}>
+                {ev.isPoker ? (
+                  <OneXBetPokerCardsIcon
+                    size={23}
+                    color={isDark ? labelGrayColor : '#6A839C'}
+                    cutoutColor={cardSurfaceBg}
+                  />
+                ) : ev.sport === 'FIFA' || ev.isFifa || isFifaEvent ? (
                   <Image
-                    source={
-                      ev.isPoker
-                        ? ASSET_ICONS.poker
-                        : ev.sport === 'FIFA' || ev.isFifa || isFifaEvent
-                        ? ASSET_ICONS.fifa
-                        : ASSET_ICONS.football
-                    }
+                    source={ASSET_ICONS.fifa}
                     style={[
-                      ev.isPoker ? styles.eventPokerIcon : styles.eventSportIcon,
+                      styles.eventSportIcon,
                       { tintColor: currentTheme.textSecondary || '#6E849B' },
                     ]}
                     resizeMode="contain"
                   />
-                </View>
-
-                <View style={styles.eventLeagueInfoCol}>
-                  <Text
-                    style={[styles.eventLeagueText, { color: labelGrayColor }]}
-                  >
-                    {ev.isPoker
-                      ? (ev.league || 'TvBet. POKER')
-                      : isFifaEvent
-                      ? (ev.league?.startsWith('FIFA') ? ev.league : `FIFA. ${ev.league || '5x5 Rush. Superligue'}`)
-                      : formatFootballHeader(ev.sport, ev.league)}
-                  </Text>
-                  <Text style={[styles.eventDateText, { color: labelGrayColor }]}>
-                    {displayDate}
-                  </Text>
-                </View>
+                ) : (
+                  <OneXBetFootballIcon
+                    size={23}
+                    color={isDark ? labelGrayColor : '#7990A6'}
+                  />
+                )}
               </View>
 
-              {/* Zone d'affrontement centrale */}
-              {ev.isPoker ? (
-                // Bloc Poker
-                <View style={styles.eventPokerContainer}>
-                  {!isEventSettled ? (
-                    <Text style={[styles.eventPokerTitleLive, { color: valueWhiteColor }]}>
+              <View style={styles.eventLeagueInfoCol}>
+                <Text
+                  style={[styles.eventLeagueText, { color: labelGrayColor }]}
+                >
+                  {ev.isPoker
+                    ? (ev.league || 'TvBet. POKER')
+                    : isFifaEvent
+                      ? (ev.league?.startsWith('FIFA') ? ev.league : `FIFA. ${ev.league || '5x5 Rush. Superligue'}`)
+                      : formatFootballHeader(ev.sport, ev.league)}
+                </Text>
+                <Text style={[styles.eventDateText, { color: labelGrayColor }]}>
+                  {displayDate}
+                </Text>
+              </View>
+            </View>
+
+            {/* Zone d'affrontement centrale */}
+            {ev.isPoker ? (
+              <View style={styles.eventPokerContainer}>
+                {!isEventSettled ? (
+                  <Text style={[styles.eventPokerTitleLive, { color: valueWhiteColor }]}>
+                    POKER
+                  </Text>
+                ) : (
+                  <>
+                    <Text style={[styles.eventPokerTitle, { color: valueWhiteColor }]}>
                       POKER
                     </Text>
-                  ) : (
-                    <>
-                      <Text style={[styles.eventPokerTitle, { color: valueWhiteColor }]}>
-                        POKER
-                      </Text>
-                      {Boolean(ev.pokerDraw) && (
-                        <View style={styles.eventPokerHandsBox}>
-                          {ev.pokerDraw?.hands?.map((h: any, hIdx: number) => (
-                            <PokerFormattedLine
-                              key={h.id || hIdx}
-                              label={`Main ${h.id || hIdx + 1}: `}
-                              text={h.cards}
-                              color={isDark ? '#93A7BC' : currentTheme.textSecondary}
-                            />
-                          ))}
+                    {Boolean(ev.pokerDraw) && (
+                      <View style={styles.eventPokerHandsBox}>
+                        {ev.pokerDraw?.hands?.map((h: any, hIdx: number) => (
                           <PokerFormattedLine
-                            label="Table : "
-                            text={ev.pokerDraw?.board || ''}
+                            key={h.id || hIdx}
+                            label={`Main ${h.id || hIdx + 1}: `}
+                            text={h.cards}
                             color={isDark ? '#93A7BC' : currentTheme.textSecondary}
                           />
-                          {Boolean(ev.pokerDraw?.winnerLabel) && (
-                            <PokerFormattedLine
-                              label="Gagnant : "
-                              text={
-                                ev.pokerDraw?.winnerLabel
-                                  ? ev.pokerDraw.winnerLabel.replace(/^Main\s+/i, '')
-                                  : ''
-                              }
-                              color={isDark ? '#93A7BC' : currentTheme.textSecondary}
-                            />
-                          )}
-                        </View>
-                      )}
-                    </>
-                  )}
-                </View>
-              ) : ev.isOutright ? (
-                // Pari long terme / vainqueur (centré)
-                <View style={styles.eventOutrightContainer}>
-                  <Text style={[styles.eventOutrightText, { color: valueWhiteColor }]}>
-                    {ev.outrightTitle || ev.homeTeam}
-                  </Text>
-                </View>
-              ) : (
-                // Match avec 2 équipes et Score / VS au centre (exactement comme sur Capture D2)
-                <View style={styles.eventMatchBlock}>
-                  <View style={styles.eventFaceoffContainer}>
-                    {/* Équipe 1 (Gauche) : Texte aligné à droite (jusqu'à 2 lignes comme Manchester United) + Logo 35x35 */}
-                    <View style={styles.teamLeftContainer}>
-                      <View style={styles.teamLeftTextWrap}>
-                        <Text
-                          style={[styles.teamNameLeft, { color: valueWhiteColor }]}
-                          numberOfLines={2}
-                        >
-                          {ev.homeTeam}
-                        </Text>
+                        ))}
+                        <PokerFormattedLine
+                          label="Table : "
+                          text={ev.pokerDraw?.board || ''}
+                          color={isDark ? '#93A7BC' : currentTheme.textSecondary}
+                        />
+                        {Boolean(ev.pokerDraw?.winnerLabel) && (
+                          <PokerFormattedLine
+                            label="Gagnant : "
+                            text={
+                              ev.pokerDraw?.winnerLabel
+                                ? ev.pokerDraw.winnerLabel.replace(/^Main\s+/i, '')
+                                : ''
+                            }
+                            color={isDark ? '#93A7BC' : currentTheme.textSecondary}
+                          />
+                        )}
                       </View>
-                      <TeamLogo
-                        teamName={ev.homeTeam}
-                        logoUrl={ev.homeLogo}
-                        leagueName={ev.league}
-                        size={35}
-                      />
-                    </View>
-
-                    {/* Centre : VS ou Score (0:0 en direct ou score final) */}
-                    {effectiveScoreFinal && hasEventStarted ? (
-                      <Text style={[styles.mainScoreText, { color: valueWhiteColor }]}>
-                        {effectiveScoreFinal}
-                      </Text>
-                    ) : (
-                      <Text style={[styles.vsText, { color: valueWhiteColor }]}>
-                        VS
-                      </Text>
                     )}
-
-                    {/* Équipe 2 (Droite) : Logo 35x35 + Texte aligné à gauche (jusqu'à 2 lignes comme West Ham United) */}
-                    <View style={styles.teamRightContainer}>
-                      <TeamLogo
-                        teamName={ev.awayTeam}
-                        logoUrl={ev.awayLogo}
-                        leagueName={ev.league}
-                        size={35}
-                      />
-                      <View style={styles.teamRightTextWrap}>
-                        <Text
-                          style={[styles.teamNameRight, { color: valueWhiteColor }]}
-                          numberOfLines={2}
-                        >
-                          {ev.awayTeam}
-                        </Text>
-                      </View>
+                  </>
+                )}
+              </View>
+            ) : ev.isOutright ? (
+              <View style={styles.eventOutrightContainer}>
+                <Text style={[styles.eventOutrightText, { color: valueWhiteColor }]}>
+                  {ev.outrightTitle || ev.homeTeam}
+                </Text>
+              </View>
+            ) : (
+              <View style={styles.eventMatchBlock}>
+                <View
+                  style={[
+                    styles.eventFaceoffContainer,
+                    !(Boolean(effectiveScoreDetail) && hasEventStarted) && {
+                      marginBottom: 15,
+                    },
+                  ]}
+                >
+                  {/* Équipe 1 (Gauche) : Texte aligné à droite + Logo 34x34 */}
+                  <View style={styles.teamLeftContainer}>
+                    <View style={styles.teamLeftTextWrap}>
+                      <Text
+                        style={[styles.teamNameLeft, { color: valueWhiteColor }]}
+                        numberOfLines={2}
+                      >
+                        {ev.homeTeam}
+                      </Text>
                     </View>
+                    <TeamLogo
+                      teamName={ev.homeTeam}
+                      logoUrl={ev.homeLogo}
+                      leagueName={ev.league}
+                      size={34}
+                    />
                   </View>
 
-                  {Boolean(effectiveScoreDetail) && hasEventStarted ? (
-                    <Text
-                      style={[
-                        styles.detailScoreBelowText,
-                        { color: labelGrayColor },
-                      ]}
-                    >
-                      {effectiveScoreDetail}
+                  {/* Centre : VS ou Score */}
+                  {effectiveScoreFinal && hasEventStarted ? (
+                    <Text style={[styles.mainScoreText, { color: valueWhiteColor }]}>
+                      {effectiveScoreFinal}
                     </Text>
                   ) : (
-                    <View style={{ height: 17 }} />
+                    <Text style={[styles.vsText, { color: valueWhiteColor }]}>
+                      VS
+                    </Text>
                   )}
-                </View>
-              )}
 
-              {/* Séparateur interne de la carte (height: 1, #454E53, marginBottom: 9) */}
+                  {/* Équipe 2 (Droite) : Logo 34x34 + Texte aligné à gauche */}
+                  <View style={styles.teamRightContainer}>
+                    <TeamLogo
+                      teamName={ev.awayTeam}
+                      logoUrl={ev.awayLogo}
+                      leagueName={ev.league}
+                      size={34}
+                    />
+                    <View style={styles.teamRightTextWrap}>
+                      <Text
+                        style={[styles.teamNameRight, { color: valueWhiteColor }]}
+                        numberOfLines={2}
+                      >
+                        {ev.awayTeam}
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+
+                {Boolean(effectiveScoreDetail) && hasEventStarted && (
+                  <Text
+                    style={[
+                      styles.detailScoreBelowText,
+                      { color: labelGrayColor },
+                    ]}
+                  >
+                    {effectiveScoreDetail}
+                  </Text>
+                )}
+              </View>
+            )}
+          </View>
+
+          {/* Séparateur interne pleine largeur bord à bord */}
+          <View
+            style={[
+              styles.eventInternalDivider,
+              { backgroundColor: dividerColor },
+            ]}
+          />
+
+          {/* Pied de la carte : Marché & Cote + EN DIRECT / temps écoulé + Statut */}
+          <View style={styles.eventFooterBox}>
+            <View style={styles.eventMarketRow}>
+              <Text
+                style={[styles.eventMarketName, { color: valueWhiteColor }]}
+                numberOfLines={2}
+              >
+                {ev.market}
+              </Text>
+              <Text style={[styles.eventOddText, { color: valueWhiteColor }]}>
+                {ev.odd}
+              </Text>
+            </View>
+
+            {showElapsedRow && !ev.isPoker && (
+              <View style={styles.eventLiveTimeRow}>
+                <Text style={[styles.eventLiveLabel, { color: labelGrayColor }]}>
+                  EN DIRECT
+                </Text>
+                <Text style={[styles.eventLiveTimeValue, { color: valueWhiteColor }]}>
+                  temps écoulé : {formatSecondsToMMSS(elapsedSec)}
+                </Text>
+              </View>
+            )}
+
+            <TouchableOpacity
+              activeOpacity={0.7}
+              onPress={() => {
+                setSelectedEventIdForEdit(ev.id || null);
+                setIsScoreModalVisible(true);
+              }}
+              style={styles.eventStatusRow}
+            >
+              <Text style={[styles.eventStatusLabel, { color: labelGrayColor }]}>
+                Statut:
+              </Text>
+              <Text
+                style={[
+                  styles.eventStatusValue,
+                  {
+                    color: eventStatusColor,
+                  },
+                ]}
+              >
+                {eventStatusLabel}
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Informations supplémentaires pour Poker */}
+          {ev.isPoker && Boolean(ev.roundCode) && (
+            <>
               <View
                 style={[
                   styles.eventInternalDivider,
                   { backgroundColor: dividerColor },
                 ]}
               />
-
-              {/* Pied de la carte : Marché & Cote + EN DIRECT / temps écoulé (si live) + Statut (cliquable pour modifier cet événement) */}
-              <View style={styles.eventFooterBox}>
-                <View style={styles.eventMarketRow}>
-                  <Text
-                    style={[styles.eventMarketName, { color: valueWhiteColor }]}
-                    numberOfLines={2}
-                  >
-                    {ev.market}
-                  </Text>
-                  <Text style={[styles.eventOddText, { color: valueWhiteColor }]}>
-                    {ev.odd}
-                  </Text>
-                </View>
-
-                {showElapsedRow && !ev.isPoker && (
-                  <View style={styles.eventLiveTimeRow}>
-                    <Text style={[styles.eventLiveLabel, { color: labelGrayColor }]}>
-                      EN DIRECT
-                    </Text>
-                    <Text style={[styles.eventLiveTimeValue, { color: valueWhiteColor }]}>
-                      temps écoulé : {formatSecondsToMMSS(elapsedSec)}
-                    </Text>
-                  </View>
-                )}
-
-                <TouchableOpacity
-                  activeOpacity={0.7}
-                  onPress={() => {
-                    setSelectedEventIdForEdit(ev.id || null);
-                    setIsScoreModalVisible(true);
-                  }}
-                  style={styles.eventStatusRow}
+              <View style={styles.extraInfoBox}>
+                <Text
+                  style={[
+                    styles.extraInfoTitle,
+                    { color: labelGrayColor },
+                  ]}
                 >
-                  <Text style={[styles.eventStatusLabel, { color: labelGrayColor }]}>
-                    Statut:
-                  </Text>
-                  <Text
-                    style={[
-                      styles.eventStatusValue,
-                      {
-                        color: eventStatusColor,
-                      },
-                    ]}
-                  >
-                    {eventStatusLabel}
-                  </Text>
-                </TouchableOpacity>
+                  Informations supplémentaires
+                </Text>
+                <Text style={[styles.extraInfoValue, { color: valueWhiteColor }]}>
+                  {ev.roundCode}
+                </Text>
               </View>
+            </>
+          )}
+        </TouchableOpacity>
+      );
+    })}
+  </Animated.ScrollView>
 
-              {/* Informations supplémentaires pour Poker */}
-              {ev.isPoker && Boolean(ev.roundCode) && (
-                <>
-                  <View
-                    style={[
-                      styles.eventInternalDivider,
-                      { backgroundColor: dividerColor, marginTop: 8 },
-                    ]}
-                  />
-                  <View style={styles.extraInfoBox}>
-                    <Text
-                      style={[
-                        styles.extraInfoTitle,
-                        { color: labelGrayColor },
-                      ]}
-                    >
-                      Informations supplémentaires
-                    </Text>
-                    <Text style={[styles.extraInfoValue, { color: valueWhiteColor }]}>
-                      {ev.roundCode}
-                    </Text>
-                  </View>
-                </>
-              )}
-            </TouchableOpacity>
-          );
-        })}
-      </Animated.ScrollView>
-
-      {/* ================================================================== */}
-      {/* 6. BARRE D'ACTION INFÉRIEURE (VENDRE SELON PROBABILITÉ + DUPLIQUER SI NON PAYÉ) */}
-      {/* ================================================================== */}
-      {showDuplicateFooter && (
-        <View
-          style={[
-            styles.fixedFooter,
-            {
-              bottom: bottomBarHeight,
-              backgroundColor: cardSurfaceBg || (isDark ? '#373F42' : '#FFFFFF'),
-            },
-          ]}
-        >
-          <View style={[{ width: '100%', gap: 9 }, contentContainerStyle]}>
+  {/* ================================================================== */ }
+  {/* 6. BARRE D'ACTION INFÉRIEURE (VENDRE SELON PROBABILITÉ + DUPLIQUER SI NON PAYÉ) */ }
+  {/* ================================================================== */ }
+  {
+    showDuplicateFooter && (
+      <View
+        style={[
+          styles.fixedFooter,
+          {
+            bottom: bottomBarHeight,
+            backgroundColor: cardSurfaceBg || (isDark ? '#373F42' : '#FFFFFF'),
+          },
+        ]}
+      >
+        <View style={[{ width: '100%', gap: 9 }, contentContainerStyle]}>
           {showSellButton && (
             <TouchableOpacity
               style={[
@@ -1854,7 +1912,7 @@ export default function TicketDetailsScreen({
                   isMelbet && isDark && !isBlack
                     ? '#283033'
                     : (currentTheme?.duplicateButton?.bg ||
-                       (isDark ? '#1A222C' : '#EEF2F6')),
+                      (isDark ? '#1A222C' : '#EEF2F6')),
               },
             ]}
             activeOpacity={0.85}
@@ -1868,20 +1926,22 @@ export default function TicketDetailsScreen({
                     isMelbet && isDark
                       ? '#CC8A1E'
                       : (currentTheme?.duplicateButton?.text ||
-                         currentTheme?.primary ||
-                         '#4A8AE8'),
+                        currentTheme?.primary ||
+                        '#4A8AE8'),
                 },
               ]}
             >
               Dupliquer le coupon de pari
             </Text>
           </TouchableOpacity>
-          </View>
         </View>
-      )}
+      </View>
+    )
+  }
 
-      {/* Menu d'options du coupon (Modification individuelle par événement ou globale) */}
-      {isMoreModalVisible && (
+  {/* Menu d'options du coupon (Modification individuelle par événement ou globale) */ }
+  {
+    isMoreModalVisible && (
       <Modal
         visible={isMoreModalVisible}
         transparent
@@ -2164,19 +2224,20 @@ export default function TicketDetailsScreen({
           </View>
         </View>
       </Modal>
-      )}
+    )
+  }
 
-      {/* Modale de modification individuelle ou globale des événements (Accepté / Perdu / Gain + Scores) */}
-      <ScoreEditorModal
-        visible={isScoreModalVisible}
-        coupon={currentCoupon}
-        targetEventId={selectedEventIdForEdit}
-        onClose={() => {
-          setIsScoreModalVisible(false);
-          setSelectedEventIdForEdit(null);
-        }}
-      />
-    </View>
+  {/* Modale de modification individuelle ou globale des événements (Accepté / Perdu / Gain + Scores) */ }
+  <ScoreEditorModal
+    visible={isScoreModalVisible}
+    coupon={currentCoupon}
+    targetEventId={selectedEventIdForEdit}
+    onClose={() => {
+      setIsScoreModalVisible(false);
+      setSelectedEventIdForEdit(null);
+    }}
+  />
+    </View >
   );
 }
 
@@ -2199,19 +2260,18 @@ const styles = StyleSheet.create({
     paddingBottom: 32,
   },
 
-  // 1. Barre d'En-tête Supérieure (Informations sur le pari - Capture D2)
+  // 1. Barre d'En-tête Supérieure (Informations sur le pari)
   header: {
-    height: 44,
-    backgroundColor: '#373F42',
+    height: 40,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
+    paddingHorizontal: 22,
     position: 'relative',
   },
   headerBtn: {
     width: 28,
-    height: 44,
+    height: 40,
     justifyContent: 'center',
     alignItems: 'flex-start',
     zIndex: 2,
@@ -2221,7 +2281,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    height: 44,
+    height: 40,
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 1,
@@ -2229,12 +2289,11 @@ const styles = StyleSheet.create({
   headerTitle: {
     fontSize: 16.5,
     fontWeight: '500',
-    color: '#9DA5A8',
     textAlign: 'center',
+    letterSpacing: -0.2,
   },
   headerSubtitle: {
     fontSize: 11,
-    color: '#7A8FA6',
     marginTop: 1,
   },
   headerActions: {
@@ -2253,14 +2312,15 @@ const styles = StyleSheet.create({
   // 1B. Barre collante Cotes / Mise / Gains au scroll
   stickyFinancialBar: {
     position: 'absolute',
-    top: 44,
+    top: 40,
     left: 0,
     right: 0,
-    paddingHorizontal: 15,
+    paddingHorizontal: 16,
     paddingTop: 8,
-    paddingBottom: 10,
-    borderBottomLeftRadius: 12,
-    borderBottomRightRadius: 12,
+    paddingBottom: 8,
+    gap: 5,
+    borderBottomLeftRadius: 14,
+    borderBottomRightRadius: 14,
     shadowColor: '#000000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.06,
@@ -2269,29 +2329,30 @@ const styles = StyleSheet.create({
     zIndex: 50,
   },
 
-  // 2. Bloc Résumé du Ticket (Capture D2)
+  // 2. Bloc Résumé du Ticket
   summaryCard: {
-    paddingTop: 10,
-    borderBottomLeftRadius: 12,
-    borderBottomRightRadius: 12,
+    paddingTop: 6,
+    borderBottomLeftRadius: 14,
+    borderBottomRightRadius: 14,
     marginBottom: 0,
   },
   summaryHeaderRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 15,
+    alignItems: 'flex-start',
+    paddingHorizontal: 16,
+    paddingBottom: 12,
   },
   avatarWrap: {
     position: 'relative',
-    width: 48,
-    height: 48,
-    marginRight: 12,
+    width: 52,
+    height: 52,
+    marginRight: 9,
+    marginTop: 2,
   },
   avatarCircle: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: '#E9EFF6',
+    width: 52,
+    height: 52,
+    borderRadius: 26,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -2302,137 +2363,150 @@ const styles = StyleSheet.create({
   avatarIconPoker: {
     width: 26,
     height: 26,
-    tintColor: '#6E849B',
   },
   avatarIconFifa: {
     width: 28,
     height: 19,
-    tintColor: '#6E849B',
   },
   avatarIconCombine: {
-    width: 24,
-    height: 24,
+    width: 25,
+    height: 25,
   },
   statusMiniDot: {
     position: 'absolute',
-    bottom: 0,
-    right: 0,
-    width: 16,
-    height: 16,
-    borderRadius: 8,
+    bottom: -2,
+    right: -1,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
     justifyContent: 'center',
     alignItems: 'center',
   },
   summaryMetaCol: {
     flex: 1,
-    justifyContent: 'center',
+    justifyContent: 'flex-start',
+    paddingRight: 8,
   },
   summaryDateText: {
     fontSize: 13,
+    lineHeight: 16,
     fontWeight: '400',
-    color: '#98A0A3',
+    marginBottom: 2,
   },
   summaryTypeText: {
-    fontSize: 17,
-    fontWeight: '700',
-    color: '#F4FBFF',
-    marginTop: 1,
+    fontSize: 19.5,
+    lineHeight: 23,
+    fontWeight: '600',
+    marginBottom: 4,
   },
   summaryNumberText: {
-    fontSize: 12,
+    fontSize: 12.5,
+    lineHeight: 15,
     fontWeight: '400',
-    color: '#D5E0E5',
-    marginTop: 1,
   },
 
-  // Badge Ligue Bleu (Serie A uniquement)
+  // Badge Ligue / Principaux événements
   leagueBadge: {
-    backgroundColor: '#5973E8',
-    borderRadius: 5,
-    paddingHorizontal: 7,
-    paddingVertical: 2.5,
+    backgroundColor: '#596EF6',
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
     alignSelf: 'flex-start',
+    marginTop: 1,
+  },
+  cardCornerLeagueBadge: {
+    position: 'absolute',
+    top: 8,
+    right: 10,
+    backgroundColor: '#596EF6',
+    borderRadius: 6,
+    paddingHorizontal: 7.5,
+    paddingVertical: 2.5,
+    zIndex: 5,
   },
   leagueBadgeText: {
     color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '600',
+    fontSize: 10.5,
+    fontWeight: '700',
   },
 
-  // 3. Bloc Financier (Capture D2)
+  // 3. Bloc Financier (rythme vertical compact ~26px d'axe à axe)
   thinDivider: {
-    height: 1,
-    backgroundColor: '#454E53',
-    marginHorizontal: 15,
-    marginTop: 10,
-    marginBottom: 6,
+    height: StyleSheet.hairlineWidth,
+    marginHorizontal: 0,
+    marginTop: 0,
+    marginBottom: 0,
   },
   financialBlockContainer: {
-    paddingHorizontal: 15,
-    paddingBottom: 11,
+    paddingHorizontal: 16,
+    paddingTop: 8,
+    paddingBottom: 9,
+    gap: 5,
   },
   financialRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginVertical: 5,
+    marginVertical: 0,
   },
   financialLabel: {
-    fontSize: 15.5,
+    fontSize: 14.5,
+    lineHeight: 18,
     fontWeight: '400',
-    color: '#98A0A3',
   },
   financialValueBold: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#F4FBFF',
+    fontSize: 15,
+    lineHeight: 18,
+    fontWeight: '500',
   },
   financialValueStatus: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#CC8A1E',
+    fontSize: 15,
+    lineHeight: 18,
+    fontWeight: '500',
   },
 
   eventsRowContainer: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginVertical: 5,
+    marginVertical: 0,
   },
   eventsLeftGroup: {
     flexDirection: 'row',
     alignItems: 'center',
   },
   eventsCountText: {
-    fontSize: 15.5,
-    fontWeight: '600',
-    color: '#F4FBFF',
+    fontSize: 15,
+    lineHeight: 18,
+    fontWeight: '500',
   },
   eventsFinishedText: {
-    fontSize: 15.5,
-    fontWeight: '600',
-    color: '#F4FBFF',
+    fontSize: 15,
+    lineHeight: 18,
+    fontWeight: '500',
   },
 
-  // 4. Carte d'Événement (Capture D2)
+  // 4. Carte d'Événement (bord à bord sur le séparateur interne)
   eventCard: {
-    backgroundColor: '#373F42',
-    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
     marginHorizontal: 8,
     marginTop: 8,
-    paddingHorizontal: 11,
-    paddingTop: 12,
-    paddingBottom: 12,
+    overflow: 'hidden',
     position: 'relative',
+  },
+  eventCardTopPad: {
+    paddingHorizontal: 12,
+    paddingTop: 11,
   },
   cardCornerLiveBadge: {
     position: 'absolute',
-    top: 4,
-    right: 4,
-    backgroundColor: '#F83B37',
+    top: 8,
+    right: 10,
+    backgroundColor: '#E51B2E',
     borderRadius: 5,
     paddingHorizontal: 6.5,
-    paddingVertical: 1.5,
+    paddingVertical: 2,
     flexDirection: 'row',
     alignItems: 'center',
     zIndex: 5,
@@ -2469,49 +2543,53 @@ const styles = StyleSheet.create({
   },
   eventLeagueInfoCol: {
     flex: 1,
-    paddingRight: 62,
+    paddingRight: 68,
     justifyContent: 'center',
   },
   eventLeagueText: {
     fontSize: 13,
     fontWeight: '400',
-    color: '#98A0A3',
+    color: '#5C748B',
     lineHeight: 16.5,
   },
   eventDateText: {
     fontSize: 13,
     fontWeight: '400',
-    color: '#98A0A3',
-    marginTop: 3,
+    color: '#5C748B',
+    marginTop: 2,
   },
 
-  // Carte Bonus
+  // Carte Bonus (detail.mp4 00:05)
   bonusCardHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingBottom: 6,
+    paddingHorizontal: 12,
+    paddingTop: 11,
+    paddingBottom: 4,
   },
   bonusHeaderTitle: {
     fontSize: 13,
-    color: '#98A0A3',
+    color: '#5C748B',
     fontWeight: '400',
   },
   bonusCenterBox: {
-    paddingVertical: 14,
+    paddingVertical: 16,
+    paddingHorizontal: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
   bonusCenterTitle: {
-    fontSize: 14,
+    fontSize: 14.5,
     fontWeight: '400',
-    color: '#F4FBFF',
+    color: '#082C4C',
     textAlign: 'center',
   },
   bonusFooterBox: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: 2,
+    paddingHorizontal: 13,
+    paddingVertical: 11,
   },
 
   // Zone Poker
@@ -2523,14 +2601,14 @@ const styles = StyleSheet.create({
   eventPokerTitleLive: {
     fontSize: 14.5,
     fontWeight: '500',
-    color: '#F4FBFF',
+    color: '#082C4C',
     textAlign: 'center',
     paddingVertical: 14,
   },
   eventPokerTitle: {
     fontSize: 14.5,
     fontWeight: '500',
-    color: '#F4FBFF',
+    color: '#082C4C',
     textAlign: 'center',
     marginBottom: 6,
   },
@@ -2540,7 +2618,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
 
-  // 5. Zone d'Affrontement et Pied de Carte (Capture D2)
+  // 5. Zone d'Affrontement et Pied de Carte
   eventMatchBlock: {
     width: '100%',
   },
@@ -2548,7 +2626,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 17,
+    marginTop: 14,
   },
   teamLeftContainer: {
     flex: 1,
@@ -2562,11 +2640,11 @@ const styles = StyleSheet.create({
     paddingRight: 8,
   },
   teamNameLeft: {
-    fontSize: 14,
+    fontSize: 14.5,
     fontWeight: '500',
-    color: '#F4FBFF',
+    color: '#082C4C',
     textAlign: 'right',
-    lineHeight: 17.5,
+    lineHeight: 18,
   },
   teamRightContainer: {
     flex: 1,
@@ -2580,31 +2658,31 @@ const styles = StyleSheet.create({
     paddingLeft: 8,
   },
   teamNameRight: {
-    fontSize: 14,
+    fontSize: 14.5,
     fontWeight: '500',
-    color: '#F4FBFF',
+    color: '#082C4C',
     textAlign: 'left',
-    lineHeight: 17.5,
+    lineHeight: 18,
   },
   vsText: {
-    fontSize: 19,
+    fontSize: 18.5,
     fontWeight: '600',
-    color: '#F4FBFF',
-    marginHorizontal: 12,
+    color: '#082C4C',
+    marginHorizontal: 10,
   },
   mainScoreText: {
-    fontSize: 19,
+    fontSize: 18.5,
     fontWeight: '600',
-    color: '#F4FBFF',
-    marginHorizontal: 12,
+    color: '#082C4C',
+    marginHorizontal: 10,
   },
   detailScoreBelowText: {
     fontSize: 12.5,
-    color: '#98A0A3',
+    color: '#5C748B',
     fontWeight: '400',
     textAlign: 'center',
-    marginTop: 22,
-    marginBottom: 9,
+    marginTop: 14,
+    marginBottom: 11,
   },
 
   // Zone outright / vainqueur
@@ -2616,54 +2694,57 @@ const styles = StyleSheet.create({
   eventOutrightText: {
     fontSize: 14,
     fontWeight: '400',
-    color: '#F4FBFF',
+    color: '#082C4C',
     textAlign: 'center',
   },
 
-  // Séparateur interne de la carte
+  // Séparateur interne pleine largeur bord à bord
   eventInternalDivider: {
     height: 1,
-    backgroundColor: '#454E53',
-    marginBottom: 9,
+    backgroundColor: '#EDF0F5',
+    width: '100%',
   },
 
-  // Pied de la carte (Capture D2 : Marché & Cote + EN DIRECT / temps écoulé + Statut)
+  // Pied de la carte
   eventFooterBox: {
     width: '100%',
+    paddingHorizontal: 13,
+    paddingTop: 10,
+    paddingBottom: 11,
   },
   eventMarketRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 9,
+    marginBottom: 8,
   },
   eventMarketName: {
     fontSize: 14.5,
     fontWeight: '600',
-    color: '#F4FBFF',
+    color: '#082C4C',
     flex: 1,
     marginRight: 10,
   },
   eventOddText: {
     fontSize: 15,
     fontWeight: '600',
-    color: '#F4FBFF',
+    color: '#082C4C',
   },
   eventLiveTimeRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 9,
+    marginBottom: 8,
   },
   eventLiveLabel: {
-    fontSize: 14.5,
+    fontSize: 14,
     fontWeight: '400',
-    color: '#98A0A3',
+    color: '#5C748B',
   },
   eventLiveTimeValue: {
-    fontSize: 14.5,
+    fontSize: 14,
     fontWeight: '500',
-    color: '#F4FBFF',
+    color: '#082C4C',
   },
   eventStatusRow: {
     flexDirection: 'row',
@@ -2671,19 +2752,19 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   eventStatusLabel: {
-    fontSize: 14.5,
+    fontSize: 14,
     fontWeight: '400',
-    color: '#98A0A3',
+    color: '#5C748B',
   },
   eventStatusValue: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#CC8A1E',
+    fontSize: 14.5,
+    fontWeight: '500',
+    color: '#4A83C4',
   },
 
-  // Badge • En direct (Résumé & Carte - Capture D2)
+  // Badge • En direct (Résumé & Carte)
   liveRedBadge: {
-    backgroundColor: '#F83B37',
+    backgroundColor: '#E51B2E',
     borderRadius: 5,
     paddingHorizontal: 6.5,
     paddingVertical: 2,
@@ -2707,38 +2788,44 @@ const styles = StyleSheet.create({
 
   // Section Informations supplémentaires (Poker)
   extraInfoBox: {
-    paddingTop: 2,
+    paddingHorizontal: 13,
+    paddingVertical: 10,
   },
   extraInfoTitle: {
-    fontSize: 14,
+    fontSize: 13.5,
     fontWeight: '500',
-    color: '#98A0A3',
+    color: '#5C748B',
     marginBottom: 2,
   },
   extraInfoValue: {
     fontSize: 14.5,
     fontWeight: '500',
-    color: '#F4FBFF',
+    color: '#082C4C',
   },
 
-  // 6. Barre d'Action Inférieure (Vendre selon probabilité + Dupliquer toujours disponible)
+  // 6. Barre d'Action Inférieure ("Dupliquer le coupon de pari" bleu doux #D3E9F9)
   fixedFooter: {
     position: 'absolute',
     left: 0,
     right: 0,
-    backgroundColor: '#373F42',
-    borderTopLeftRadius: 14,
-    borderTopRightRadius: 14,
-    paddingHorizontal: 15,
-    paddingTop: 11,
-    paddingBottom: 11,
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    paddingHorizontal: 14,
+    paddingTop: 10,
+    paddingBottom: 10,
     gap: 9,
     zIndex: 100,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: -2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 6,
+    elevation: 8,
   },
   sellFooterBtn: {
-    backgroundColor: '#CC841E',
-    height: 44,
-    borderRadius: 10,
+    backgroundColor: '#4381C5',
+    height: 46,
+    borderRadius: 12,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -2748,15 +2835,15 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   duplicateFooterBtn: {
-    backgroundColor: '#283033',
-    height: 44,
-    borderRadius: 10,
+    backgroundColor: '#D3E9F9',
+    height: 46,
+    borderRadius: 12,
     justifyContent: 'center',
     alignItems: 'center',
   },
   duplicateFooterBtnText: {
-    color: '#CC8A1E',
-    fontSize: 15.5,
-    fontWeight: '600',
+    color: '#4A83C4',
+    fontSize: 16,
+    fontWeight: '500',
   },
 });

@@ -14,6 +14,7 @@ import {
   TextInput,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -30,6 +31,20 @@ import {
 import { getTopSafeInset, useSyncTopSafeAreaColor } from '../../utils/systemTopBar';
 import { ScoreEditorModal } from '../../components/ScoreEditorModal';
 import { useResponsive } from '../../utils/responsive';
+import {
+  getCouponPrincipalBadge,
+  isBonusEventLike,
+  shouldShowCombineBonus,
+} from '../../utils/principalLeagues';
+import {
+  OneXBetBanknotesArt,
+  OneXBetDepositWalletIcon,
+  OneXBetFilterFunnelIcon,
+  OneXBetFootballIcon,
+  OneXBetPokerCardsIcon,
+  OneXBetPriceTagIcon,
+  OneXBetStatementCardIcon,
+} from '../../components/history/OneXBetIcons';
 
 // ============================================================================
 // ICÔNES LOCALES DEPUIS LE DOSSIER ASSETS
@@ -210,23 +225,25 @@ export const HistoryAvatarBadge: React.FC<{
 
   // Couleurs adaptées dynamiquement à tous les thèmes
   const badgeBg = isPaid
-    ? '#52B76E'
+    ? (currentTheme.status?.paye || '#47B15D')
     : isLost
-    ? (currentTheme.status?.perdu || '#E74C3C')
-    : (currentTheme.status?.accepte || currentTheme.primary || '#4A89DC');
+    ? (currentTheme.status?.perdu || '#E52535')
+    : (currentTheme.status?.accepte || currentTheme.primary || '#4381C5');
 
   const badgeBorderColor = currentTheme.cardBackground || '#FFFFFF';
   const iconTint = isPoker
-    ? (currentTheme as any).iconSlate || (currentTheme.isDark ? '#8A9DB0' : '#5C7690')
-    : currentTheme.textSecondary || (currentTheme.isDark ? '#8A9DB0' : '#6E849B');
+    ? (currentTheme as any).iconSlate || (currentTheme.isDark ? '#8A9DB0' : '#587490')
+    : currentTheme.isDark
+    ? currentTheme.textSecondary || '#8A9DB0'
+    : '#768EA5';
 
   return (
     <View style={styles.avatarWrapNoBg}>
       {isPoker ? (
-        <Image
-          source={ASSET_ICONS.poker}
-          style={[styles.avatarIconPokerDirect, { tintColor: iconTint }]}
-          resizeMode="contain"
+        <OneXBetPokerCardsIcon
+          size={28}
+          color={iconTint}
+          cutoutColor={badgeBorderColor}
         />
       ) : isCombine ? (
         <Image
@@ -241,11 +258,7 @@ export const HistoryAvatarBadge: React.FC<{
           resizeMode="contain"
         />
       ) : (
-        <Image
-          source={ASSET_ICONS.football}
-          style={[styles.avatarIconFootballDirect, { tintColor: iconTint }]}
-          resizeMode="contain"
-        />
+        <OneXBetFootballIcon size={25} color={iconTint} />
       )}
 
       {/* Badge de vérification superposé en bas à droite avec coche vectorielle arrondie */}
@@ -259,11 +272,11 @@ export const HistoryAvatarBadge: React.FC<{
         ]}
       >
         {(isAccepted || isPaid) && (
-          <Svg width={9.5} height={9.5} viewBox="0 0 12 12" fill="none">
+          <Svg width={9} height={9} viewBox="0 0 12 12" fill="none">
             <Path
               d="M2.5 6.2L5 8.6L9.6 3.6"
               stroke="#FFFFFF"
-              strokeWidth={2}
+              strokeWidth={2.1}
               strokeLinecap="round"
               strokeLinejoin="round"
             />
@@ -271,7 +284,7 @@ export const HistoryAvatarBadge: React.FC<{
         )}
         {isLost && (
           <Svg width={9} height={9} viewBox="0 0 12 12" fill="none">
-            <Rect x="2.5" y="5" width="7" height="2" rx="1" fill="#FFFFFF" />
+            <Rect x="2.6" y="5" width="6.8" height="2" rx="1" fill="#FFFFFF" />
           </Svg>
         )}
       </View>
@@ -299,8 +312,13 @@ export const HistoryCard: React.FC<HistoryCardProps> = ({
   isSelectionMode = false,
   isSelected = false,
 }) => {
-  const { currentTheme } = useThemeStore();
+  const { currentTheme, brandChoice } = useThemeStore();
   const isDark = Boolean(currentTheme?.isDark);
+  const themeNameLower = String(currentTheme?.name || currentTheme?.key || '').toLowerCase();
+  const is1xBetTheme =
+    brandChoice === '1xbet' ||
+    themeNameLower === '1xbet' ||
+    themeNameLower.startsWith('1xbet');
 
   const statusStr = String(coupon.status || 'Accepté').toLowerCase();
   const isPaid =
@@ -335,19 +353,20 @@ export const HistoryCard: React.FC<HistoryCardProps> = ({
       ));
 
   const isLive = Boolean(
-    isAccepted &&
-      (coupon.events && coupon.events.length > 0
-        ? coupon.events.some(
-            (ev: any) =>
-              getEventLiveProgress(ev).isLive ||
-              Boolean(ev.isFifa) ||
-              String(ev.sport || '').toUpperCase().includes('FIFA') ||
-              String(ev.league || '').toUpperCase().includes('FIFA') ||
-              Boolean(ev.isPoker) ||
-              String(ev.sport || '').toUpperCase().includes('POKER') ||
-              String(ev.sport || '').toUpperCase().includes('TVBET')
-          )
-        : (getEventLiveProgress(coupon).isLive ||
+    coupon.isLive ||
+      (isAccepted &&
+        (coupon.events && coupon.events.length > 0
+          ? coupon.events.some(
+              (ev: any) =>
+                getEventLiveProgress(ev).isLive ||
+                Boolean(ev.isFifa) ||
+                String(ev.sport || '').toUpperCase().includes('FIFA') ||
+                String(ev.league || '').toUpperCase().includes('FIFA') ||
+                Boolean(ev.isPoker) ||
+                String(ev.sport || '').toUpperCase().includes('POKER') ||
+                String(ev.sport || '').toUpperCase().includes('TVBET')
+            )
+          : getEventLiveProgress(coupon).isLive ||
             Boolean((coupon as any).isFifa) ||
             String(coupon.sport || '').toUpperCase().includes('FIFA') ||
             String(coupon.league || '').toUpperCase().includes('FIFA') ||
@@ -357,9 +376,9 @@ export const HistoryCard: React.FC<HistoryCardProps> = ({
   );
   const statusLabel = isAccepted ? 'Accepté' : isPaid ? 'Payé' : 'Perdu';
   const statusColor = isPaid
-    ? '#4EBA6F'
+    ? (currentTheme.status?.paye || '#47B15D')
     : isLost
-    ? (currentTheme.status?.perdu || '#E74C3C')
+    ? (currentTheme.status?.perdu || '#E52535')
     : (currentTheme.status?.accepte || currentTheme.primary || '#4A83C4');
 
   const isCombine =
@@ -367,7 +386,13 @@ export const HistoryCard: React.FC<HistoryCardProps> = ({
     coupon.type === 'Combiné' ||
     String(coupon.type || '').toLowerCase().includes('combin');
   const typeLabel = isCombine ? 'Combiné' : 'Simple';
-  const eventsCount = coupon.eventsCount || coupon.events?.length || (isCombine ? 2 : 1);
+  const rawEventsArr = coupon.events || [];
+  const hasExistingBonus = rawEventsArr.some((ev: any) => isBonusEventLike(ev));
+  const nonBonusMatchCount = rawEventsArr.filter((ev: any) => !isBonusEventLike(ev)).length;
+  const qualifiesForAutoBonus = !hasExistingBonus && shouldShowCombineBonus(coupon, rawEventsArr);
+  const eventsCount = qualifiesForAutoBonus
+    ? nonBonusMatchCount + 1
+    : coupon.eventsCount || rawEventsArr.length || (isCombine ? 2 : 1);
 
   const dateStr = coupon.matchTime && coupon.matchDate
     ? `${coupon.matchDate} (${coupon.matchTime})`
@@ -381,26 +406,30 @@ export const HistoryCard: React.FC<HistoryCardProps> = ({
 
   const ticketNumber = coupon.id || (coupon as any).ticketNumber || '99755801725';
 
+  const formatAmountF = (raw: any, fallback: number): string => {
+    const num = Number(raw);
+    const val = !isNaN(num) && num >= 0 ? num : fallback;
+    const rounded = Math.round(val * 100) / 100;
+    const [intPart, decPart] = rounded.toFixed(2).split('.');
+    const intFormatted = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+    if (!decPart || decPart === '00') return `${intFormatted} ₣`;
+    const trimmed = decPart.replace(/0+$/, '');
+    return `${intFormatted}.${trimmed} ₣`;
+  };
+
   const totalOddsStr = Number(coupon.totalOdds || 1.921).toFixed(3).replace(/\.?0+$/, '');
-  const stakeRounded = Math.round(Number(coupon.stake || 500));
-  const stakeStr = `${stakeRounded.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} ₣`;
-
-  const potentialGainNum = Math.round(
-    Number(coupon.potentialPayout || (coupon as any).potentialGain || 961)
+  const stakeStr = formatAmountF(coupon.stake, 500);
+  const potentialGainStr = formatAmountF(
+    coupon.potentialPayout ?? (coupon as any).potentialGain,
+    961
   );
-  const potentialGainStr = `${potentialGainNum.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} ₣`;
-
-  const actualGainNum = Math.round(
-    Number(coupon.actualPayout || (coupon as any).actualGain || 131)
+  const actualGainStr = formatAmountF(
+    coupon.actualPayout ?? (coupon as any).actualGain ?? coupon.potentialPayout,
+    131
   );
-  const actualGainStr = `${actualGainNum.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} ₣`;
 
-  const pillBadgeText =
-    coupon.badge === 'Serie A' || coupon.league === 'Serie A'
-      ? 'Serie A'
-      : String(coupon.league || coupon.badge || '').includes('Principaux événements')
-      ? String(coupon.league || coupon.badge)
-      : null;
+  // Badge des 6 principaux championnats : UCL, EPL, LaLiga, Serie A, Europa League, UECL
+  const pillBadgeText = getCouponPrincipalBadge(coupon);
 
   return (
     <TouchableOpacity
@@ -505,10 +534,16 @@ export const HistoryCard: React.FC<HistoryCardProps> = ({
               )}
 
               {isLive && !pillBadgeText && (
-                <View style={styles.liveHistoryBadge}>
-                  <View style={styles.liveHistoryDot} />
-                  <Text style={styles.liveHistoryText}>En direct</Text>
-                </View>
+                is1xBetTheme ? (
+                  <View style={styles.liveHistoryBadge1xBet}>
+                    <Text style={styles.liveHistoryText1xBet}>EN DIRECT</Text>
+                  </View>
+                ) : (
+                  <View style={styles.liveHistoryBadge}>
+                    <View style={styles.liveHistoryDot} />
+                    <Text style={styles.liveHistoryText}>En direct</Text>
+                  </View>
+                )
               )}
             </View>
           </View>
@@ -631,7 +666,7 @@ export const HistoryCard: React.FC<HistoryCardProps> = ({
             <Text
               style={[
                 styles.cardDataValueBold,
-                { color: '#4EBA6F', fontWeight: '600' },
+                { color: currentTheme.status?.paye || '#47B15D', fontWeight: '600' },
               ]}
             >
               {actualGainStr}
@@ -682,6 +717,11 @@ export default function HistoryListScreen() {
   const isParipesa =
     brandChoice === 'paripesa' ||
     (currentTheme?.name || '').toLowerCase().includes('paripesa');
+  const themeNameLower = String(currentTheme?.name || currentTheme?.key || '').toLowerCase();
+  const is1xBetTheme =
+    brandChoice === '1xbet' ||
+    themeNameLower === '1xbet' ||
+    themeNameLower.startsWith('1xbet');
 
   // Scroll tracking pour le repli du solde
   const scrollY = useRef(new Animated.Value(0)).current;
@@ -702,11 +742,13 @@ export default function HistoryListScreen() {
   const [isSelectionMode, setIsSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
-  // Solde principal formaté (par défaut 9 939 472.1 ₣ comme sur la capture)
+  // Solde principal formaté (ex: 6 277 309.67 ₣)
   const balanceValue = typeof balance === 'number' && balance > 0 ? balance : 9939472.1;
-  const balanceInteger = Math.floor(balanceValue).toLocaleString('fr-FR');
-  const balanceCents = (balanceValue % 1).toFixed(1).substring(2) || '1';
-  const formattedFullBalance = `${balanceInteger}.${balanceCents} ₣`;
+  const balanceRounded = Math.round(balanceValue * 100) / 100;
+  const [balIntRaw, balDecRaw] = balanceRounded.toFixed(2).split('.');
+  const balanceInteger = balIntRaw.replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  const balanceDecTrimmed = balDecRaw === '00' ? '' : `.${balDecRaw.replace(/0+$/, '')}`;
+  const formattedFullBalance = `${balanceInteger}${balanceDecTrimmed} ₣`;
 
   // Coupons filtrés
   const displayCoupons = useMemo(() => {
@@ -871,103 +913,188 @@ export default function HistoryListScreen() {
       {/* ================================================================== */}
       {/* 1. HEADER FIXE SUPÉRIEUR (Couverture Edge-to-Edge avec insets.top) */}
       {/* ================================================================== */}
-      <View
-        style={[
-          styles.fixedHeader,
-          {
-            backgroundColor: headerBg,
-            borderBottomColor: currentTheme.divider || currentTheme.border,
-            paddingTop: topInset,
-            height: 52 + topInset,
-          },
-        ]}
-      >
-        <View style={styles.headerLeftSpacer} />
+      {is1xBetTheme ? (
+        <View
+          style={[
+            styles.fixedHeader1xBet,
+            {
+              backgroundColor: headerBg,
+              borderBottomColor: currentTheme.divider || '#E6ECF2',
+              borderBottomWidth: showMiniBalance || !isHeaderExpanded ? 1 : 0,
+              paddingTop: topInset,
+              height: (showMiniBalance || !isHeaderExpanded ? 54 : 46) + topInset,
+            },
+          ]}
+        >
+          <View style={styles.header1xBetSideSlot} />
 
-        {/* Titre centré avec chevron et solde replié */}
-        <View style={styles.headerTitleContainer}>
-          <TouchableOpacity
-            style={styles.headerTitleRow}
-            activeOpacity={0.7}
-            onPress={handleTitlePress}
-          >
-            <Text
-              style={[
-                styles.headerTitleText,
-                { color: currentTheme.textPrimary },
-              ]}
-            >
-              Historique des paris
-            </Text>
-            <Ionicons
-              name="chevron-down"
-              size={14}
-              color={isDark ? currentTheme.textSecondary : (currentTheme.activeIcon || '#557089')}
-              style={{ marginLeft: 4 }}
-            />
-          </TouchableOpacity>
-
-          {/* Solde réduit qui apparaît au scroll ou quand le bloc compte est replié */}
-          {(showMiniBalance || !isHeaderExpanded) && (
-            <Animated.Text
-              style={[
-                styles.miniHeaderBalanceText,
-                { opacity: !isHeaderExpanded ? 1 : miniHeaderBalanceOpacity },
-                { color: currentTheme.textPrimary },
-              ]}
-            >
-              {formattedFullBalance}
-            </Animated.Text>
-          )}
-        </View>
-
-        {/* Boutons d'actions à droite : Entonnoir filtre + Relevé / Carte */}
-        <View style={styles.headerRightActions}>
-          {isSelectionMode && (
+          {/* Titre centré + chevron + solde replié au scroll */}
+          <View style={styles.headerTitleContainer}>
             <TouchableOpacity
-              style={styles.headerIconBtn}
-              onPress={() => {
-                setIsSelectionMode(false);
-                setSelectedIds([]);
-              }}
-              accessibilityLabel="Annuler la sélection"
+              style={styles.headerTitleRow}
+              activeOpacity={0.7}
+              onPress={handleTitlePress}
             >
+              <Text
+                style={[
+                  styles.headerTitleText1xBet,
+                  { color: isDark ? currentTheme.textPrimary : '#5C748B' },
+                ]}
+              >
+                Historique des paris
+              </Text>
               <Ionicons
-                name="close-circle"
-                size={21}
-                color={currentTheme.status?.perdu || '#E53935'}
+                name="chevron-down"
+                size={15}
+                color={isDark ? currentTheme.textSecondary : '#5C748B'}
+                style={{ marginLeft: 5, marginTop: 1 }}
               />
             </TouchableOpacity>
-          )}
 
-          <TouchableOpacity
-            style={styles.headerIconBtn}
-            onPress={() => setIsFilterModalVisible(true)}
-            accessibilityLabel="Filtrer l'historique"
-          >
-            <OfficialFilterIcon
-              size={22}
-              color={
-                filterType !== 'all'
-                  ? (currentTheme.primary || '#4A84C4')
-                  : (isDark ? currentTheme.textSecondary : (isParipesa ? currentTheme.primary : '#577089'))
-              }
-              showBadge={filterType !== 'all'}
-            />
-          </TouchableOpacity>
+            {(showMiniBalance || !isHeaderExpanded) && (
+              <Animated.Text
+                style={[
+                  styles.miniHeaderBalanceText1xBet,
+                  { opacity: !isHeaderExpanded ? 1 : miniHeaderBalanceOpacity },
+                  { color: isDark ? currentTheme.textSecondary : '#5C748B' },
+                ]}
+              >
+                {formattedFullBalance}
+              </Animated.Text>
+            )}
+          </View>
 
-          <TouchableOpacity
-            style={styles.headerIconBtn}
-            onPress={() => navigation.navigate('CouponTab')}
-            accessibilityLabel="Voir coupons"
-          >
-            <OfficialStatementCardIcon
-              size={22}
-              color={isDark ? currentTheme.textSecondary : (isParipesa ? currentTheme.primary : '#577089')}
-            />
-          </TouchableOpacity>
+          {/* Droite : icône unique Relevé / Carte (identique à la vidéo 1xBet) */}
+          <View style={styles.header1xBetRightSlot}>
+            {isSelectionMode && (
+              <TouchableOpacity
+                style={styles.headerIconBtn}
+                onPress={() => {
+                  setIsSelectionMode(false);
+                  setSelectedIds([]);
+                }}
+                accessibilityLabel="Annuler la sélection"
+              >
+                <Ionicons
+                  name="close-circle"
+                  size={21}
+                  color={currentTheme.status?.perdu || '#E52535'}
+                />
+              </TouchableOpacity>
+            )}
+
+            <TouchableOpacity
+              style={styles.header1xBetCardBtn}
+              onPress={() => navigation.navigate('CouponTab')}
+              accessibilityLabel="Voir coupons"
+            >
+              <OneXBetStatementCardIcon
+                size={23}
+                color={isDark ? currentTheme.textSecondary : '#517391'}
+                cutoutColor={headerBg}
+              />
+            </TouchableOpacity>
+          </View>
         </View>
-      </View>
+      ) : (
+        <View
+          style={[
+            styles.fixedHeader,
+            {
+              backgroundColor: headerBg,
+              borderBottomColor: currentTheme.divider || currentTheme.border,
+              paddingTop: topInset,
+              height: 52 + topInset,
+            },
+          ]}
+        >
+          <View style={styles.headerLeftSpacer} />
+
+          {/* Titre centré avec chevron et solde replié */}
+          <View style={styles.headerTitleContainer}>
+            <TouchableOpacity
+              style={styles.headerTitleRow}
+              activeOpacity={0.7}
+              onPress={handleTitlePress}
+            >
+              <Text
+                style={[
+                  styles.headerTitleText,
+                  { color: currentTheme.textPrimary },
+                ]}
+              >
+                Historique des paris
+              </Text>
+              <Ionicons
+                name="chevron-down"
+                size={14}
+                color={isDark ? currentTheme.textSecondary : (currentTheme.activeIcon || '#557089')}
+                style={{ marginLeft: 4 }}
+              />
+            </TouchableOpacity>
+
+            {/* Solde réduit qui apparaît au scroll ou quand le bloc compte est replié */}
+            {(showMiniBalance || !isHeaderExpanded) && (
+              <Animated.Text
+                style={[
+                  styles.miniHeaderBalanceText,
+                  { opacity: !isHeaderExpanded ? 1 : miniHeaderBalanceOpacity },
+                  { color: currentTheme.textPrimary },
+                ]}
+              >
+                {formattedFullBalance}
+              </Animated.Text>
+            )}
+          </View>
+
+          {/* Boutons d'actions à droite : Entonnoir filtre + Relevé / Carte */}
+          <View style={styles.headerRightActions}>
+            {isSelectionMode && (
+              <TouchableOpacity
+                style={styles.headerIconBtn}
+                onPress={() => {
+                  setIsSelectionMode(false);
+                  setSelectedIds([]);
+                }}
+                accessibilityLabel="Annuler la sélection"
+              >
+                <Ionicons
+                  name="close-circle"
+                  size={21}
+                  color={currentTheme.status?.perdu || '#E53935'}
+                />
+              </TouchableOpacity>
+            )}
+
+            <TouchableOpacity
+              style={styles.headerIconBtn}
+              onPress={() => setIsFilterModalVisible(true)}
+              accessibilityLabel="Filtrer l'historique"
+            >
+              <OfficialFilterIcon
+                size={22}
+                color={
+                  filterType !== 'all'
+                    ? (currentTheme.primary || '#4A84C4')
+                    : (isDark ? currentTheme.textSecondary : (isParipesa ? currentTheme.primary : '#577089'))
+                }
+                showBadge={filterType !== 'all'}
+              />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.headerIconBtn}
+              onPress={() => navigation.navigate('CouponTab')}
+              accessibilityLabel="Voir coupons"
+            >
+              <OfficialStatementCardIcon
+                size={22}
+                color={isDark ? currentTheme.textSecondary : (isParipesa ? currentTheme.primary : '#577089')}
+              />
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
 
       {/* ================================================================== */}
       {/* BARRE DE SÉLECTION MULTIPLE (SUPPRESSION D'UN OU PLUSIEURS PARIS)  */}
@@ -1072,59 +1199,85 @@ export default function HistoryListScreen() {
         keyboardShouldPersistTaps="always"
         keyboardDismissMode="none"
         keyExtractor={(item, index) => item.id || `coupon-${index}`}
-        renderItem={({ item }) => (
-          <HistoryCard
-            coupon={item}
-            isSelectionMode={isSelectionMode}
-            isSelected={selectedIds.includes(String(item.id))}
-            onPress={() => {
-              if (isSelectionMode) {
-                toggleSelectCoupon(String(item.id));
-              } else {
-                handleTicketPress(item);
-              }
-            }}
-            onLongPress={() => {
-              if (!isSelectionMode) {
-                setIsSelectionMode(true);
-                setSelectedIds([String(item.id)]);
-              } else {
-                toggleSelectCoupon(String(item.id));
-              }
-            }}
-            onPressOptions={() => handleOpenOptions(item)}
-          />
+        renderItem={({ item, index }) => (
+          <View>
+            <HistoryCard
+              coupon={item}
+              isSelectionMode={isSelectionMode}
+              isSelected={selectedIds.includes(String(item.id))}
+              onPress={() => {
+                if (isSelectionMode) {
+                  toggleSelectCoupon(String(item.id));
+                } else {
+                  handleTicketPress(item);
+                }
+              }}
+              onLongPress={() => {
+                if (!isSelectionMode) {
+                  setIsSelectionMode(true);
+                  setSelectedIds([String(item.id)]);
+                } else {
+                  toggleSelectCoupon(String(item.id));
+                }
+              }}
+              onPressOptions={() => handleOpenOptions(item)}
+            />
+
+            {/* Bannière promo verte "Bien joué !" identique à la vidéo 1xBet après la 1ère carte */}
+            {is1xBetTheme && index === 0 && (
+              <TouchableOpacity
+                activeOpacity={0.9}
+                onPress={() => setIsDepositModalVisible(true)}
+                style={styles.promoBannerTouch}
+              >
+                <LinearGradient
+                  colors={['#47BF5E', '#62D46A', '#7CE672']}
+                  start={{ x: 0, y: 0.5 }}
+                  end={{ x: 1, y: 0.5 }}
+                  style={styles.promoBannerGradient}
+                >
+                  <View style={styles.promoBannerTextCol}>
+                    <Text style={styles.promoBannerTitle}>Bien joué !</Text>
+                    <Text style={styles.promoBannerSubtitle} numberOfLines={1}>
+                      Augmentez vos gains dès maintenant
+                    </Text>
+                  </View>
+                  <View style={styles.promoBannerArtWrap}>
+                    <OneXBetBanknotesArt width={100} height={60} />
+                  </View>
+                </LinearGradient>
+              </TouchableOpacity>
+            )}
+          </View>
         )}
         ListHeaderComponent={
           isHeaderExpanded ? (
-            <View style={{ marginBottom: 6 }}>
-              {/* BLOC SUPÉRIEUR : COMPTE PRINCIPAL + BOUTONS */}
-              <View
-                style={[
-                  styles.collapsibleBalanceBlock,
-                  { backgroundColor: currentTheme.cardBackground || '#FFFFFF' },
-                ]}
-              >
-                {/* Ligne 1 : Intitulé compte */}
-                <Text
+            is1xBetTheme ? (
+              <View style={{ marginBottom: 8 }}>
+                {/* BLOC SUPÉRIEUR 1XBET : COMPTE PRINCIPAL CENTRÉ + 3 TUILES (Déposer / Vente / Filtres) */}
+                <View
                   style={[
-                    styles.accountLabelText,
-                    { color: currentTheme.textSecondary },
+                    styles.collapsibleBalanceBlock1xBet,
+                    { backgroundColor: headerBg },
                   ]}
                 >
-                  Compte principal
-                </Text>
+                  <Text
+                    style={[
+                      styles.accountLabel1xBet,
+                      { color: isDark ? currentTheme.textSecondary : '#5C748B' },
+                    ]}
+                  >
+                    Compte principal
+                  </Text>
 
-                {/* Ligne 2 : Montant en grand gras + bouton + Déposer vert */}
-                <View style={styles.balanceAndDepositRow}>
                   <TouchableOpacity
-                    style={styles.balanceValueRow}
+                    style={styles.balanceCenterRow1xBet}
                     activeOpacity={0.8}
                     onPress={() => setIsDepositModalVisible(true)}
                   >
                     <Text
                       style={[
-                        styles.bigBalanceText,
+                        styles.bigBalanceText1xBet,
                         { color: currentTheme.textPrimary },
                       ]}
                     >
@@ -1132,154 +1285,355 @@ export default function HistoryListScreen() {
                     </Text>
                     <Ionicons
                       name="chevron-down"
-                      size={18}
-                      color={isDark ? currentTheme.textSecondary : (currentTheme.activeIcon || '#557089')}
-                      style={{ marginLeft: 6 }}
+                      size={16}
+                      color={isDark ? currentTheme.textSecondary : '#5C748B'}
+                      style={{ marginLeft: 6, marginTop: 2 }}
                     />
                   </TouchableOpacity>
 
-                  {/* Bouton vert + Déposer (adapté au thème, ex: vert Paripesa #22C55E) */}
-                  <TouchableOpacity
-                    style={[
-                      styles.depositGreenBtn,
-                      {
-                        backgroundColor: currentTheme.depositButton?.bg || '#2E7D32',
-                      },
-                    ]}
-                    activeOpacity={0.85}
-                    onPress={() => setIsDepositModalVisible(true)}
-                  >
-                    <Ionicons
-                      name="add"
-                      size={18}
-                      color={currentTheme.depositButton?.text || '#FFFFFF'}
-                      style={{ marginRight: 3 }}
-                    />
-                    <Text
+                  {/* 3 Tuiles d'actions égales : Déposer (vert) | Vente (bleu) | Filtres (bleu) */}
+                  <View style={styles.actionTilesRow1xBet}>
+                    {/* 1. Déposer */}
+                    <TouchableOpacity
                       style={[
-                        styles.depositBtnText,
-                        { color: currentTheme.depositButton?.text || '#FFFFFF' },
+                        styles.actionTile1xBet,
+                        {
+                          backgroundColor: isDark
+                            ? 'rgba(71, 177, 93, 0.16)'
+                            : '#DDF1E1',
+                        },
                       ]}
+                      activeOpacity={0.82}
+                      onPress={() => setIsDepositModalVisible(true)}
                     >
-                      Déposer
-                    </Text>
-                  </TouchableOpacity>
+                      <View style={styles.actionTileIconWrap}>
+                        <OneXBetDepositWalletIcon
+                          size={27}
+                          color={isDark ? '#58D170' : '#4BB960'}
+                          cutoutColor={isDark ? '#1D2E27' : '#DDF1E1'}
+                        />
+                      </View>
+                      <Text
+                        style={[
+                          styles.actionTileLabel1xBet,
+                          { color: isDark ? '#58D170' : '#45A858' },
+                        ]}
+                      >
+                        Déposer
+                      </Text>
+                    </TouchableOpacity>
+
+                    {/* 2. Vente */}
+                    <TouchableOpacity
+                      style={[
+                        styles.actionTile1xBet,
+                        {
+                          backgroundColor: isSaleActive
+                            ? isDark
+                              ? 'rgba(67, 129, 197, 0.28)'
+                              : '#D3E9F9'
+                            : isDark
+                            ? '#1E2838'
+                            : '#E8EBF2',
+                        },
+                      ]}
+                      activeOpacity={0.82}
+                      onPress={() => {
+                        setIsSaleActive((prev) => !prev);
+                        setFilterType(filterType === 'accepted' ? 'all' : 'accepted');
+                      }}
+                    >
+                      <View style={styles.actionTileIconWrap}>
+                        <OneXBetPriceTagIcon
+                          size={24}
+                          color={isDark ? '#5B9BE0' : '#4381C5'}
+                          cutoutColor={
+                            isSaleActive
+                              ? isDark
+                                ? '#203349'
+                                : '#D3E9F9'
+                              : isDark
+                              ? '#1E2838'
+                              : '#E8EBF2'
+                          }
+                        />
+                      </View>
+                      <Text
+                        style={[
+                          styles.actionTileLabel1xBet,
+                          {
+                            color: isDark ? '#5B9BE0' : '#4381C5',
+                            fontWeight: isSaleActive ? '600' : '500',
+                          },
+                        ]}
+                      >
+                        Vente
+                      </Text>
+                    </TouchableOpacity>
+
+                    {/* 3. Filtres */}
+                    <TouchableOpacity
+                      style={[
+                        styles.actionTile1xBet,
+                        {
+                          backgroundColor:
+                            filterType !== 'all'
+                              ? isDark
+                                ? 'rgba(67, 129, 197, 0.28)'
+                                : '#D3E9F9'
+                              : isDark
+                              ? '#1E2838'
+                              : '#E8EBF2',
+                        },
+                      ]}
+                      activeOpacity={0.82}
+                      onPress={() => setIsFilterModalVisible(true)}
+                    >
+                      <View style={styles.actionTileIconWrap}>
+                        <OneXBetFilterFunnelIcon
+                          size={23}
+                          color={isDark ? '#5B9BE0' : '#4381C5'}
+                        />
+                        {filterType !== 'all' && (
+                          <View style={styles.tileFilterActiveDot} />
+                        )}
+                      </View>
+                      <Text
+                        style={[
+                          styles.actionTileLabel1xBet,
+                          {
+                            color: isDark ? '#5B9BE0' : '#4381C5',
+                            fontWeight: filterType !== 'all' ? '600' : '500',
+                          },
+                        ]}
+                      >
+                        Filtres
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
                 </View>
 
-                {/* Ligne 3 : Deux boutons Par mois & Vente */}
-                <View style={styles.actionButtonsRow}>
-                  {/* Bouton Par mois */}
-                  <TouchableOpacity
-                    style={[
-                      styles.actionBtnGray,
-                      {
-                        backgroundColor:
-                          currentTheme.colors?.filterChipBg ||
-                          (isDark ? currentTheme.cardBackground : '#F0F3F8'),
-                        borderColor: currentTheme.border || '#E6ECF2',
-                        borderWidth: 1,
-                      },
-                    ]}
-                    activeOpacity={0.8}
-                    onPress={() => setIsPeriodModalVisible(true)}
-                  >
-                    <Ionicons
-                      name="calendar"
-                      size={17}
-                      color={currentTheme.primary || '#3B79C4'}
-                      style={{ marginRight: 8 }}
-                    />
+                {/* CARTE BLANCHE : STATISTICS FOR THE PERIOD (chevron bleu 1xBet) */}
+                <TouchableOpacity
+                  style={[
+                    styles.statsPeriodCard1xBet,
+                    {
+                      backgroundColor: currentTheme.cardBackground || '#FFFFFF',
+                    },
+                  ]}
+                  activeOpacity={0.85}
+                  onPress={() => setIsPeriodModalVisible(true)}
+                >
+                  <View style={styles.statsPeriodTextCol}>
                     <Text
                       style={[
-                        styles.actionBtnGrayText,
+                        styles.statsPeriodSubtitle1xBet,
+                        { color: isDark ? currentTheme.textSecondary : '#5C748B' },
+                      ]}
+                    >
+                      Statistics for the period
+                    </Text>
+                    <Text
+                      style={[
+                        styles.statsPeriodNumbers1xBet,
                         { color: currentTheme.textPrimary },
                       ]}
                     >
-                      {selectedPeriod}
+                      {periodStats}
                     </Text>
-                  </TouchableOpacity>
-
-                  {/* Bouton Vente */}
-                  <TouchableOpacity
-                    style={[
-                      styles.actionBtnGray,
-                      {
-                        backgroundColor: isSaleActive
-                          ? (currentTheme.primarySoft || '#D8E5F6')
-                          : (currentTheme.colors?.filterChipBg || (isDark ? currentTheme.cardBackground : '#F0F3F8')),
-                        borderColor: isSaleActive
-                          ? (currentTheme.primary || '#3B79C4')
-                          : (currentTheme.border || '#E6ECF2'),
-                        borderWidth: 1,
-                      },
-                    ]}
-                    activeOpacity={0.8}
-                    onPress={() => {
-                      setIsSaleActive((prev) => !prev);
-                      setFilterType(filterType === 'accepted' ? 'all' : 'accepted');
-                    }}
-                  >
-                    <Ionicons
-                      name="pricetag"
-                      size={17}
-                      color={currentTheme.primary || '#3B79C4'}
-                      style={{ marginRight: 8 }}
-                    />
-                    <Text
-                      style={[
-                        styles.actionBtnGrayText,
-                        {
-                          color: isSaleActive
-                            ? (currentTheme.primary || '#3B79C4')
-                            : currentTheme.textPrimary,
-                          fontWeight: isSaleActive ? '700' : '500',
-                        },
-                      ]}
-                    >
-                      Vente
-                    </Text>
-                  </TouchableOpacity>
-                </View>
+                  </View>
+                  <Ionicons
+                    name="chevron-forward"
+                    size={19}
+                    color={isDark ? currentTheme.primary || '#5B9BE0' : '#4381C5'}
+                  />
+                </TouchableOpacity>
               </View>
-
-              {/* CARTE BLANCHE : STATISTICS FOR THE PERIOD */}
-              <TouchableOpacity
-                style={[
-                  styles.statsPeriodCard,
-                  {
-                    backgroundColor: currentTheme.cardBackground || '#FFFFFF',
-                    borderColor: currentTheme.border || '#E6ECF2',
-                    borderWidth: 1,
-                  },
-                ]}
-                activeOpacity={0.85}
-                onPress={() => setIsPeriodModalVisible(true)}
-              >
-                <View style={styles.statsPeriodTextCol}>
+            ) : (
+              <View style={{ marginBottom: 6 }}>
+                {/* BLOC SUPÉRIEUR AUTRES THÈMES : COMPTE PRINCIPAL + BOUTONS */}
+                <View
+                  style={[
+                    styles.collapsibleBalanceBlock,
+                    { backgroundColor: currentTheme.cardBackground || '#FFFFFF' },
+                  ]}
+                >
+                  {/* Ligne 1 : Intitulé compte */}
                   <Text
                     style={[
-                      styles.statsPeriodSubtitle,
+                      styles.accountLabelText,
                       { color: currentTheme.textSecondary },
                     ]}
                   >
-                    Statistics for the period
+                    Compte principal
                   </Text>
-                  <Text
-                    style={[
-                      styles.statsPeriodNumbers,
-                      { color: currentTheme.textPrimary },
-                    ]}
-                  >
-                    {periodStats}
-                  </Text>
+
+                  {/* Ligne 2 : Montant en grand gras + bouton + Déposer vert */}
+                  <View style={styles.balanceAndDepositRow}>
+                    <TouchableOpacity
+                      style={styles.balanceValueRow}
+                      activeOpacity={0.8}
+                      onPress={() => setIsDepositModalVisible(true)}
+                    >
+                      <Text
+                        style={[
+                          styles.bigBalanceText,
+                          { color: currentTheme.textPrimary },
+                        ]}
+                      >
+                        {formattedFullBalance}
+                      </Text>
+                      <Ionicons
+                        name="chevron-down"
+                        size={18}
+                        color={isDark ? currentTheme.textSecondary : (currentTheme.activeIcon || '#557089')}
+                        style={{ marginLeft: 6 }}
+                      />
+                    </TouchableOpacity>
+
+                    {/* Bouton vert + Déposer (adapté au thème, ex: vert Paripesa #22C55E) */}
+                    <TouchableOpacity
+                      style={[
+                        styles.depositGreenBtn,
+                        {
+                          backgroundColor: currentTheme.depositButton?.bg || '#2E7D32',
+                        },
+                      ]}
+                      activeOpacity={0.85}
+                      onPress={() => setIsDepositModalVisible(true)}
+                    >
+                      <Ionicons
+                        name="add"
+                        size={18}
+                        color={currentTheme.depositButton?.text || '#FFFFFF'}
+                        style={{ marginRight: 3 }}
+                      />
+                      <Text
+                        style={[
+                          styles.depositBtnText,
+                          { color: currentTheme.depositButton?.text || '#FFFFFF' },
+                        ]}
+                      >
+                        Déposer
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+
+                  {/* Ligne 3 : Deux boutons Par mois & Vente */}
+                  <View style={styles.actionButtonsRow}>
+                    {/* Bouton Par mois */}
+                    <TouchableOpacity
+                      style={[
+                        styles.actionBtnGray,
+                        {
+                          backgroundColor:
+                            currentTheme.colors?.filterChipBg ||
+                            (isDark ? currentTheme.cardBackground : '#F0F3F8'),
+                          borderColor: currentTheme.border || '#E6ECF2',
+                          borderWidth: 1,
+                        },
+                      ]}
+                      activeOpacity={0.8}
+                      onPress={() => setIsPeriodModalVisible(true)}
+                    >
+                      <Ionicons
+                        name="calendar"
+                        size={17}
+                        color={currentTheme.primary || '#3B79C4'}
+                        style={{ marginRight: 8 }}
+                      />
+                      <Text
+                        style={[
+                          styles.actionBtnGrayText,
+                          { color: currentTheme.textPrimary },
+                        ]}
+                      >
+                        {selectedPeriod}
+                      </Text>
+                    </TouchableOpacity>
+
+                    {/* Bouton Vente */}
+                    <TouchableOpacity
+                      style={[
+                        styles.actionBtnGray,
+                        {
+                          backgroundColor: isSaleActive
+                            ? (currentTheme.primarySoft || '#D8E5F6')
+                            : (currentTheme.colors?.filterChipBg || (isDark ? currentTheme.cardBackground : '#F0F3F8')),
+                          borderColor: isSaleActive
+                            ? (currentTheme.primary || '#3B79C4')
+                            : (currentTheme.border || '#E6ECF2'),
+                          borderWidth: 1,
+                        },
+                      ]}
+                      activeOpacity={0.8}
+                      onPress={() => {
+                        setIsSaleActive((prev) => !prev);
+                        setFilterType(filterType === 'accepted' ? 'all' : 'accepted');
+                      }}
+                    >
+                      <Ionicons
+                        name="pricetag"
+                        size={17}
+                        color={currentTheme.primary || '#3B79C4'}
+                        style={{ marginRight: 8 }}
+                      />
+                      <Text
+                        style={[
+                          styles.actionBtnGrayText,
+                          {
+                            color: isSaleActive
+                              ? (currentTheme.primary || '#3B79C4')
+                              : currentTheme.textPrimary,
+                            fontWeight: isSaleActive ? '700' : '500',
+                          },
+                        ]}
+                      >
+                        Vente
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
                 </View>
-                <Ionicons
-                  name="chevron-forward"
-                  size={19}
-                  color={currentTheme.textSecondary || '#557089'}
-                />
-              </TouchableOpacity>
-            </View>
+
+                {/* CARTE BLANCHE : STATISTICS FOR THE PERIOD */}
+                <TouchableOpacity
+                  style={[
+                    styles.statsPeriodCard,
+                    {
+                      backgroundColor: currentTheme.cardBackground || '#FFFFFF',
+                      borderColor: currentTheme.border || '#E6ECF2',
+                      borderWidth: 1,
+                    },
+                  ]}
+                  activeOpacity={0.85}
+                  onPress={() => setIsPeriodModalVisible(true)}
+                >
+                  <View style={styles.statsPeriodTextCol}>
+                    <Text
+                      style={[
+                        styles.statsPeriodSubtitle,
+                        { color: currentTheme.textSecondary },
+                      ]}
+                    >
+                      Statistics for the period
+                    </Text>
+                    <Text
+                      style={[
+                        styles.statsPeriodNumbers,
+                        { color: currentTheme.textPrimary },
+                      ]}
+                    >
+                      {periodStats}
+                    </Text>
+                  </View>
+                  <Ionicons
+                    name="chevron-forward"
+                    size={19}
+                    color={currentTheme.textSecondary || '#557089'}
+                  />
+                </TouchableOpacity>
+              </View>
+            )
           ) : undefined
         }
         onScroll={Animated.event(
@@ -1812,13 +2166,167 @@ const styles = StyleSheet.create({
     tintColor: '#50667C',
   },
 
-  // 2. Bloc Compte principal défilant
+  // 1B. Header 1xBet exact (vidéo historique.mp4)
+  fixedHeader1xBet: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+  },
+  header1xBetSideSlot: {
+    width: 44,
+  },
+  header1xBetRightSlot: {
+    minWidth: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+  },
+  header1xBetCardBtn: {
+    padding: 5,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  headerTitleText1xBet: {
+    fontSize: 16.5,
+    fontWeight: '600',
+    color: '#5C748B',
+    letterSpacing: -0.2,
+  },
+  miniHeaderBalanceText1xBet: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: '#5C748B',
+    marginTop: 1,
+  },
+  collapsibleBalanceBlock1xBet: {
+    backgroundColor: '#FDFDFD',
+    paddingHorizontal: 12,
+    paddingTop: 4,
+    paddingBottom: 14,
+    marginHorizontal: -10,
+    marginTop: -8,
+  },
+  accountLabel1xBet: {
+    fontSize: 13,
+    fontWeight: '400',
+    color: '#5C748B',
+    textAlign: 'center',
+    marginBottom: 2,
+  },
+  balanceCenterRow1xBet: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14,
+  },
+  bigBalanceText1xBet: {
+    fontSize: 25,
+    fontWeight: '700',
+    color: '#082C4C',
+    letterSpacing: -0.4,
+  },
+  actionTilesRow1xBet: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  actionTile1xBet: {
+    flex: 1,
+    height: 70,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 6,
+  },
+  actionTileIconWrap: {
+    position: 'relative',
+    height: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tileFilterActiveDot: {
+    position: 'absolute',
+    top: -1,
+    right: -4,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#4381C5',
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+  },
+  actionTileLabel1xBet: {
+    fontSize: 13,
+    fontWeight: '500',
+    marginTop: 5,
+  },
+  statsPeriodCard1xBet: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    marginTop: 10,
+    marginBottom: 0,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  statsPeriodSubtitle1xBet: {
+    fontSize: 13,
+    fontWeight: '400',
+    color: '#5C748B',
+    marginBottom: 3,
+  },
+  statsPeriodNumbers1xBet: {
+    fontSize: 14.5,
+    fontWeight: '600',
+    color: '#082C4C',
+  },
+  promoBannerTouch: {
+    marginBottom: 8,
+    borderRadius: 14,
+    overflow: 'hidden',
+  },
+  promoBannerGradient: {
+    minHeight: 66,
+    borderRadius: 14,
+    paddingLeft: 16,
+    paddingRight: 8,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  promoBannerTextCol: {
+    flex: 1,
+    paddingRight: 8,
+  },
+  promoBannerTitle: {
+    fontSize: 15.5,
+    fontWeight: '700',
+    color: '#FFFFFF',
+    letterSpacing: -0.2,
+  },
+  promoBannerSubtitle: {
+    fontSize: 12.5,
+    fontWeight: '400',
+    color: 'rgba(255, 255, 255, 0.94)',
+    marginTop: 2,
+  },
+  promoBannerArtWrap: {
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+
+  // 2. Bloc Compte principal défilant (autres thèmes)
   collapsibleBalanceBlock: {
     backgroundColor: '#FFFFFF',
     paddingHorizontal: 14,
     paddingTop: 10,
     paddingBottom: 14,
-    marginHorizontal: -12,
+    marginHorizontal: -10,
     marginTop: -8,
     borderBottomLeftRadius: 16,
     borderBottomRightRadius: 16,
@@ -1910,14 +2418,14 @@ const styles = StyleSheet.create({
   // 4. HistoryCard (BetHistoriqueCard - Spécifications Pixel-Perfect)
   cardContainer: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    marginBottom: 10,
+    borderRadius: 14,
+    marginBottom: 8,
     overflow: 'hidden',
   },
   cardTopSection: {
     backgroundColor: '#FFFFFF',
     paddingHorizontal: 14,
-    paddingTop: 12,
+    paddingTop: 11,
     paddingBottom: 10,
   },
   cardHeaderRow: {
@@ -2003,16 +2511,31 @@ const styles = StyleSheet.create({
     color: '#0F2742',
   },
   serieABadge: {
-    backgroundColor: '#5973E8',
+    backgroundColor: '#596EF6',
     borderRadius: 6,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
+    paddingHorizontal: 7.5,
+    paddingVertical: 2.5,
     marginLeft: 2,
   },
   serieABadgeText: {
     color: '#FFFFFF',
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: '700',
+  },
+  liveHistoryBadge1xBet: {
+    backgroundColor: '#E51B2E',
+    borderRadius: 6,
+    paddingHorizontal: 7,
+    paddingVertical: 2.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 2,
+  },
+  liveHistoryText1xBet: {
+    color: '#FFFFFF',
+    fontSize: 10.5,
+    fontWeight: '800',
+    letterSpacing: 0.2,
   },
   liveHistoryBadge: {
     backgroundColor: '#D94343',
@@ -2066,14 +2589,15 @@ const styles = StyleSheet.create({
   cardBody: {
     backgroundColor: '#FFFFFF',
     paddingHorizontal: 14,
-    paddingTop: 10,
-    paddingBottom: 12,
+    paddingTop: 7,
+    paddingBottom: 8,
+    gap: 2,
   },
   cardDataRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginVertical: 2.5,
+    marginVertical: 0,
   },
   cardDataLabel: {
     fontSize: 14,
@@ -2120,10 +2644,10 @@ const styles = StyleSheet.create({
   },
   flatList: {
     flex: 1,
-    backgroundColor: '#EEF2F7',
+    backgroundColor: '#E8EBF2',
   },
   flatListContent: {
-    paddingHorizontal: 12,
+    paddingHorizontal: 10,
     paddingTop: 8,
     paddingBottom: 110,
   },
