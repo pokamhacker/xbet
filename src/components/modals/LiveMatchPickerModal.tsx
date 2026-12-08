@@ -17,6 +17,7 @@ import { useFootballStore } from '../../store/useFootballStore';
 import { useCouponStore } from '../../store/couponStore';
 import { useResponsive } from '../../utils/responsive';
 import { TeamLogo } from '../common/TeamLogo';
+import { LeagueLogo } from '../common/LeagueLogo';
 import { MatchEvent } from '../../types/bet';
 import apiFootballService, { ApiFootballFixtureItem } from '../../services/apiFootballService';
 import { formatBetDate } from '../../utils/dateFormatter';
@@ -77,6 +78,31 @@ export const LiveMatchPickerModal: React.FC<LiveMatchPickerModalProps> = ({
       }
     }
   }, [visible, tabMode, selectedLeagueFilter]);
+
+  // Filtres dynamiques combinant les compétitions présentes dans les matchs + ligues populaires
+  const dynamicLeaguePills = useMemo(() => {
+    const map = new Map<string, { id: string; name: string; logo?: string }>();
+    map.set('all', { id: 'all', name: 'Tous les matchs' });
+
+    const sourceFixtures = tabMode === 'live' ? liveFixtures : upcomingFixtures;
+    for (const f of sourceFixtures) {
+      const id = String(f.league?.id || '');
+      if (id && !map.has(id)) {
+        map.set(id, {
+          id,
+          name: f.league.name,
+          logo: f.league.logo,
+        });
+      }
+    }
+
+    for (const fallback of TOP_LEAGUES_FILTER) {
+      if (!map.has(fallback.id)) {
+        map.set(fallback.id, fallback);
+      }
+    }
+    return Array.from(map.values());
+  }, [tabMode, liveFixtures, upcomingFixtures]);
 
   const activeFixtures: ApiFootballFixtureItem[] = useMemo(() => {
     const list = tabMode === 'live' ? liveFixtures : upcomingFixtures;
@@ -255,7 +281,7 @@ export const LiveMatchPickerModal: React.FC<LiveMatchPickerModalProps> = ({
           <View style={styles.leaguesScrollWrap}>
             <FlatList
               horizontal
-              data={TOP_LEAGUES_FILTER}
+              data={dynamicLeaguePills}
               keyExtractor={(item) => item.id}
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.leaguesContainer}
@@ -273,8 +299,10 @@ export const LiveMatchPickerModal: React.FC<LiveMatchPickerModalProps> = ({
                     ]}
                     onPress={() => setSelectedLeagueFilter(item.id)}
                   >
-                    {item.logo && (
-                      <Image source={{ uri: item.logo }} style={styles.leaguePillLogo} resizeMode="contain" />
+                    {item.id !== 'all' && (
+                      <View style={{ marginRight: 6 }}>
+                        <LeagueLogo leagueName={item.name} logoUrl={item.logo} size={18} />
+                      </View>
                     )}
                     <Text
                       style={[
@@ -370,13 +398,9 @@ export const LiveMatchPickerModal: React.FC<LiveMatchPickerModalProps> = ({
                     {/* En-tête de la ligue */}
                     <View style={styles.matchCardHeader}>
                       <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
-                        {item.league.logo && (
-                          <Image
-                            source={{ uri: item.league.logo }}
-                            style={styles.cardLeagueLogo}
-                            resizeMode="contain"
-                          />
-                        )}
+                        <View style={{ marginRight: 6 }}>
+                          <LeagueLogo leagueName={item.league.name} logoUrl={item.league.logo} size={20} />
+                        </View>
                         <Text style={[styles.cardLeagueName, { color: theme.textSecondary }]} numberOfLines={1}>
                           {item.league.name} • {item.league.round || 'Saison Régulière'}
                         </Text>

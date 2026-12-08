@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { MatchEvent, BetSlip } from '../types/bet';
-import { useBetStore } from './useBetStore';
+import { useBetStore, isLegacyDefaultCoupon } from './useBetStore';
 import { getTeamById } from '../data/sportsCatalog';
 import { formatBetDate, combineDateAndTime } from '../utils/dateFormatter';
 
@@ -285,7 +285,9 @@ export const useCouponStore = create<CouponState>((set, get) => ({
       };
     }
 
-    const { coupons } = useBetStore.getState();
+    const coupons = (useBetStore.getState().coupons || []).filter(
+      (c) => !isLegacyDefaultCoupon(c)
+    );
 
     // 1. Chercher dans les coupons existants (shareCode ou ID ou roundCode)
     const matchedCoupon = coupons.find(
@@ -523,19 +525,19 @@ export const useCouponStore = create<CouponState>((set, get) => ({
       gameCategory: 'sports',
     };
 
-    let activeUserId = 'user-demo-1';
+    let activeUserId = 'local-user';
     try {
       const { useAuthStore } = require('./authStore');
       const authState = useAuthStore.getState();
       if (authState?.currentUser) {
         activeUserId = authState.currentUser.id;
-        authState.updateUserBalance(authState.currentUser.id, balance - stake);
       }
     } catch (e) {
       // Ignorer si authStore non chargé
     }
 
     newCoupon.userId = activeUserId;
+    newCoupon.isUserCreated = true;
     newCoupon.ticketNumber = newId;
 
     addCoupon(newCoupon, activeUserId);

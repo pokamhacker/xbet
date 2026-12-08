@@ -2,6 +2,7 @@ import { MatchEvent, BetStatus } from '../types/bet';
 import { getTeamById } from './sportsCatalog';
 import { resolveNationalTeamFlag } from './nationalTeams';
 import { getEffectiveEventScore } from '../utils/scoreAdapter';
+import { combineDateAndTime, formatBetDate, getEventStartTime } from '../utils/dateFormatter';
 
 // ============================================================================
 // TYPES & INTERFACES
@@ -86,6 +87,7 @@ export interface MatchMarketsData {
   roundSubtitle: string;
   matchDate: string;
   initialCountdownSeconds: number;
+  startTimestampMs?: number;
   stadiumImageUrl: string;
   homeTeam: {
     name: string;
@@ -2352,8 +2354,27 @@ export function buildMatchMarketsFromEvent(event?: Partial<MatchEvent>): MatchMa
 
   const homeLogo = resolveMatchTeamLogo(homeName, event.homeTeam?.logo);
   const awayLogo = resolveMatchTeamLogo(awayName, event.awayTeam?.logo);
-  const matchDate = event.date || event.eventDate || DEFAULT_ACCEPTED_MATCH_MARKETS.matchDate;
-  const countdownSeconds = 5400 + (seed % 7200);
+
+  const rawDateCandidate =
+    event.startDate ||
+    (event as any).rawDate ||
+    event.matchDate ||
+    event.date ||
+    event.eventDate;
+  const combinedSchedule =
+    rawDateCandidate || event.matchTime
+      ? combineDateAndTime(rawDateCandidate, event.matchTime)
+      : null;
+  const resolvedStartDate = getEventStartTime(event) || combinedSchedule?.date || null;
+  const matchDate =
+    combinedSchedule?.formatted ||
+    formatBetDate(event.date || event.eventDate, event.matchTime) ||
+    DEFAULT_ACCEPTED_MATCH_MARKETS.matchDate;
+  const startTimestampMs = resolvedStartDate ? resolvedStartDate.getTime() : undefined;
+  const countdownSeconds =
+    typeof startTimestampMs === 'number'
+      ? Math.max(0, Math.floor((startTimestampMs - Date.now()) / 1000))
+      : 0;
 
   if (isDefaultVenise) {
     return {
@@ -2362,6 +2383,8 @@ export function buildMatchMarketsFromEvent(event?: Partial<MatchEvent>): MatchMa
       competitionTitle: cleanLeague,
       roundSubtitle,
       matchDate,
+      initialCountdownSeconds: countdownSeconds,
+      startTimestampMs,
       homeTeam: { name: homeName, logo: homeLogo },
       awayTeam: { name: awayName, logo: awayLogo },
     };
@@ -2491,6 +2514,7 @@ export function buildMatchMarketsFromEvent(event?: Partial<MatchEvent>): MatchMa
     roundSubtitle,
     matchDate,
     initialCountdownSeconds: countdownSeconds,
+    startTimestampMs,
     homeTeam: { name: homeName, logo: homeLogo },
     awayTeam: { name: awayName, logo: awayLogo },
     periods: {

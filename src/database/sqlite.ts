@@ -2,6 +2,10 @@ import fs from 'fs';
 import path from 'path';
 import Database from 'better-sqlite3';
 import bcrypt from 'bcryptjs';
+import {
+  LEGACY_DEFAULT_COUPON_ID_LIST,
+  isLegacyDefaultCoupon,
+} from '../constants/legacyDefaultCoupons';
 
 // Répertoire et fichier de la base de données SQLite
 const DB_DIR = path.resolve(__dirname, '../data');
@@ -89,6 +93,9 @@ export function getSqliteDb(): Database.Database {
     // 4. Nettoyage de sécurité : suppression définitive de tout ancien compte Railway ou démo
     purgeLegacyRailwayAccounts(dbInstance);
 
+    // 5. Nettoyage définitif des anciens paris par défaut éventuellement synchronisés en base
+    purgeLegacyDefaultBets(dbInstance);
+
     return dbInstance;
   } catch (fatalError: any) {
     console.error('[SQLite] Erreur lors de l’ouverture du fichier SQLite :', fatalError);
@@ -130,6 +137,12 @@ function initSchema(db: Database.Database): void {
     try {
       db.exec('ALTER TABLE users ADD COLUMN last_login_at TEXT DEFAULT NULL;');
     } catch (_) {}
+    try {
+      db.exec("ALTER TABLE fb_leagues ADD COLUMN source TEXT NOT NULL DEFAULT 'api-football';");
+    } catch (_) {}
+    try {
+      db.exec('ALTER TABLE fb_leagues ADD COLUMN external_key TEXT DEFAULT NULL;');
+    } catch (_) {}
   } catch (error) {
     console.error('[SQLite] Erreur lors de l’initialisation du schéma :', error);
     throw error;
@@ -157,6 +170,47 @@ function purgeLegacyRailwayAccounts(db: Database.Database): void {
     }
   } catch (err) {
     console.warn('[SQLite] Avertissement lors de la purge des anciens comptes :', err);
+  }
+}
+
+/**
+ * Supprime définitivement tous les anciens paris par défaut (INITIAL_COUPONS / user-demo-1)
+ * qui auraient été synchronisés sur des comptes utilisateurs auparavant
+ */
+function purgeLegacyDefaultBets(db: Database.Database): void {
+  try {
+    if (LEGACY_DEFAULT_COUPON_ID_LIST.length === 0) return;
+    const placeholders = LEGACY_DEFAULT_COUPON_ID_LIST.map(() => '?').join(', ');
+    const params = [...LEGACY_DEFAULT_COUPON_ID_LIST, ...LEGACY_DEFAULT_COUPON_ID_LIST];
+
+    const purgeTx = db.transaction(() => {
+      db.prepare(
+        `DELETE FROM bet_items WHERE bet_id IN (
+          SELECT id FROM bets
+          WHERE user_id = 'user-demo-1'
+             OR id IN (${placeholders})
+             OR ticket_number IN (${placeholders})
+        )`
+      ).run(...params);
+
+      return db
+        .prepare(
+          `DELETE FROM bets
+           WHERE user_id = 'user-demo-1'
+              OR id IN (${placeholders})
+              OR ticket_number IN (${placeholders})`
+        )
+        .run(...params);
+    });
+
+    const result = purgeTx();
+    if (result.changes > 0) {
+      console.log(
+        `[SQLite] Purge des paris par défaut : ${result.changes} ticket(s) de démonstration supprimé(s).`
+      );
+    }
+  } catch (err) {
+    console.warn('[SQLite] Avertissement lors de la purge des paris par défaut :', err);
   }
 }
 
@@ -409,6 +463,7 @@ function migrateLegacyBets(db: Database.Database): void {
 
     const migrationTx = db.transaction(() => {
       for (const bet of legacyBets) {
+        if (isLegacyDefaultCoupon(bet)) continue;
         const uId = String(bet.user_id);
         ensureUserStmt.run(uId, uId);
 

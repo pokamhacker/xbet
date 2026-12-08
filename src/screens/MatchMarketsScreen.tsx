@@ -10,6 +10,7 @@ import {
   Platform,
   StatusBar,
   Alert,
+  AppState,
 } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { BackArrowIcon } from '../components/common/BackArrowIcon';
@@ -20,7 +21,7 @@ import { useCouponStore } from '../store/couponStore';
 import { useResponsive } from '../utils/responsive';
 import { getHeaderMatchSafePad, useSyncTopSafeAreaColor } from '../utils/systemTopBar';
 import { SkeletonLoader } from '../components/SkeletonLoader';
-import { formatFootballHeader } from '../utils/dateFormatter';
+import { formatBetDate, formatFootballHeader } from '../utils/dateFormatter';
 import { formatBetSelectionLabel } from '../utils/scoreAdapter';
 import {
   MarketPeriodKey,
@@ -33,28 +34,61 @@ import {
 const STADIUM_HEADER_BG = require('../../assets/ui/football_stadium_header_bg.jpg');
 
 // ============================================================================
-// HOOK : COMPTE À REBOURS DYNAMIQUE (useCountdown)
+// HOOK : COMPTE À REBOURS DYNAMIQUE SYNCHRONISÉ SUR L'HEURE DU MATCH (useCountdown)
 // ============================================================================
 
-export function useCountdown(initialSeconds: number) {
-  const [remaining, setRemaining] = useState<number>(Math.max(0, initialSeconds));
+export function useCountdown(initialSeconds: number, targetTimestampMs?: number) {
+  const computeRemaining = useCallback(() => {
+    if (typeof targetTimestampMs === 'number' && Number.isFinite(targetTimestampMs)) {
+      return Math.max(0, Math.floor((targetTimestampMs - Date.now()) / 1000));
+    }
+    return Math.max(0, Math.floor(initialSeconds || 0));
+  }, [initialSeconds, targetTimestampMs]);
+
+  const [remaining, setRemaining] = useState<number>(computeRemaining);
 
   useEffect(() => {
-    setRemaining(Math.max(0, initialSeconds));
-  }, [initialSeconds]);
+    setRemaining(computeRemaining());
 
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setRemaining((prev) => (prev > 0 ? prev - 1 : 0));
-    }, 1000);
-    return () => clearInterval(interval);
-  }, []);
+    const tick = () => {
+      if (typeof targetTimestampMs === 'number' && Number.isFinite(targetTimestampMs)) {
+        setRemaining(Math.max(0, Math.floor((targetTimestampMs - Date.now()) / 1000)));
+      } else {
+        setRemaining((prev) => (prev > 0 ? prev - 1 : 0));
+      }
+    };
+
+    const interval = setInterval(tick, 1000);
+    const appStateSub = AppState.addEventListener?.('change', (nextState) => {
+      if (nextState === 'active') {
+        tick();
+      }
+    });
+
+    const handleVisibility = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        tick();
+      }
+    };
+    if (Platform.OS === 'web' && typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibility);
+    }
+
+    return () => {
+      clearInterval(interval);
+      appStateSub?.remove?.();
+      if (Platform.OS === 'web' && typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibility);
+      }
+    };
+  }, [computeRemaining, targetTimestampMs]);
 
   const hours = String(Math.floor(remaining / 3600)).padStart(2, '0');
   const minutes = String(Math.floor((remaining % 3600) / 60)).padStart(2, '0');
   const seconds = String(remaining % 60).padStart(2, '0');
 
   return {
+    remaining,
     hours,
     minutes,
     seconds,
@@ -76,9 +110,13 @@ function isBrightHex(hex: string): boolean {
 /**
  * Formate la date d'avant-match au format "DD.MM.YYYY (HH:mm)" fidèle à la capture 1xBet
  */
-function formatPreMatchDotDate(raw?: string): string {
-  if (!raw) return '01.11.2026 (14:30)';
-  const trimmed = raw.trim();
+function formatPreMatchDotDate(raw?: string, timeOverride?: string): string {
+  if (!raw && !timeOverride) return '01.11.2026 (14:30)';
+  const normalized = formatBetDate(raw, timeOverride);
+  if (normalized && /^\d{2}\.\d{2}\.\d{4}\s*\(\d{2}:\d{2}\)$/.test(normalized)) {
+    return normalized;
+  }
+  const trimmed = String(raw || '').trim();
   if (/^\d{2}\.\d{2}\.\d{4}\s*\(\d{2}:\d{2}\)$/.test(trimmed)) {
     return trimmed;
   }
@@ -334,7 +372,10 @@ export const MatchMarketsScreen: React.FC<{ route?: any; navigation?: any }> = (
 
   const eventParam = route?.params?.event || route?.params?.match;
   const marketsData = useMemo(() => buildMatchMarketsFromEvent(eventParam), [eventParam]);
-  const countdown = useCountdown(marketsData.initialCountdownSeconds);
+  const countdown = useCountdown(
+    marketsData.initialCountdownSeconds,
+    marketsData.startTimestampMs
+  );
 
   const [selectedPeriod, setSelectedPeriod] = useState<MarketPeriodKey>('regular');
   const [selectedCategory, setSelectedCategory] = useState<MarketCategoryKey>('all');
@@ -536,8 +577,8 @@ export const MatchMarketsScreen: React.FC<{ route?: any; navigation?: any }> = (
   );
 
   const formattedDotDate = useMemo(
-    () => formatPreMatchDotDate(marketsData.matchDate),
-    [marketsData.matchDate]
+    () => formatPreMatchDotDate(marketsData.matchDate, eventParam?.matchTime),
+    [marketsData.matchDate, eventParam?.matchTime]
   );
 
   return (

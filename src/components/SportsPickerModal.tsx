@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -10,6 +10,7 @@ import {
   Image,
   Platform,
   ActivityIndicator,
+  ScrollView,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useThemeStore } from '../store/themeStore';
@@ -18,31 +19,67 @@ import { Colors } from '../theme/theme';
 import { SPORTS_CATALOG, Competition, Team } from '../data/sportsCatalog';
 import { isAfricanCountryName, resolveAfricanCountryLogo } from '../data/africanCountries';
 import { TeamLogo } from './common/TeamLogo';
-import { RandomCrestBadge, isCrestUri } from './common/RandomCrestBadge';
+import { LeagueLogo } from './common/LeagueLogo';
 import { useResponsive } from '../utils/responsive';
-import {
-  fetchAllLeagues,
-  fetchTeamsByLeague,
-  SportsLeague,
-  SportsTeam,
-} from '../services/sportsApi';
+import { SportsLeague, SportsTeam } from '../services/sportsApi';
 import apiFootballService, {
   ApiFootballLeagueItem,
   ApiFootballTeamItem,
 } from '../services/apiFootballService';
+import { footballLogoRegistry } from '../services/footballLogoRegistry';
+import {
+  FootballContinent,
+  compareCountryDisplayOrder,
+  getFallbackCountryFlag,
+  getFrenchCountryName,
+  inferDivisionTier,
+  isWomenCompetition,
+  normalizeGeoKey,
+  resolveCompetitionContinent,
+} from '../utils/footballGeo';
 
 export type PickerCategoryTab =
   | 'Tous'
-  | 'Afrique'
+  | 'Par Pays'
   | 'Europe'
+  | 'Afrique'
+  | 'Amérique du Sud'
+  | 'Amérique du Nord'
   | 'Amérique'
   | 'Asie'
+  | 'Océanie'
+  | 'International'
+  | 'Féminin'
+  | 'Coupes'
   | 'Football Réel'
   | 'FIFA'
   | 'Sélections'
   | 'Exotiques'
   | 'Fictifs / Cyber'
   | 'Personnalisés';
+
+export interface EnrichedPickerCompetition extends Omit<SportsLeague, 'teams'> {
+  teams: Array<Team | SportsTeam | EnrichedPickerTeam>;
+  apiId?: number;
+  countryFr?: string;
+  countryCode?: string | null;
+  countryFlag?: string | null;
+  geoContinent?: FootballContinent;
+  leagueType?: 'League' | 'Cup' | string;
+  isWomen?: boolean;
+  divisionTier?: number;
+  seasons?: number[];
+  currentSeason?: number | null;
+  teamsCount?: number;
+  isNew?: boolean;
+  matchesCount?: number;
+}
+
+export interface EnrichedPickerTeam extends SportsTeam {
+  apiTeamId?: number;
+  national?: boolean;
+  season?: number | null;
+}
 
 export interface SportsPickerModalProps {
   visible: boolean;
@@ -51,9 +88,135 @@ export interface SportsPickerModalProps {
   filterCompetitionId?: string;
   selectedId?: string;
   initialCategoryTab?: PickerCategoryTab;
-  onSelectCompetition?: (competition: Competition | SportsLeague) => void;
-  onSelectTeam?: (team: Team | SportsTeam, competition?: Competition | SportsLeague) => void;
+  onSelectCompetition?: (competition: Competition | SportsLeague | EnrichedPickerCompetition) => void;
+  onSelectTeam?: (
+    team: Team | SportsTeam | EnrichedPickerTeam,
+    competition?: Competition | SportsLeague | EnrichedPickerCompetition
+  ) => void;
   onClose: () => void;
+}
+
+/**
+ * Affiche le drapeau officiel d'un pays (`country.flag` API-Football), avec repli PNG
+ * pour React Native natif lorsque l'URL source est un SVG, et fallback discret sans image cassée.
+ */
+const CountryFlagIcon: React.FC<{
+  flagUrl?: string | null;
+  countryName?: string | null;
+  countryCode?: string | null;
+  size?: number;
+}> = ({ flagUrl, countryName, countryCode, size = 16 }) => {
+  const [failedStage, setFailedStage] = useState(0);
+
+  useEffect(() => {
+    setFailedStage(0);
+  }, [flagUrl, countryName, countryCode]);
+
+  const candidates = useMemo(() => {
+    const list: string[] = [];
+    const push = (u?: string | null) => {
+      if (!u || typeof u !== 'string') return;
+      const trimmed = u.trim();
+      if (!trimmed || footballLogoRegistry.isUrlFailed(trimmed)) return;
+      if (!list.includes(trimmed)) list.push(trimmed);
+    };
+
+    const pngFallback =
+      getFallbackCountryFlag(countryName, countryCode) ||
+      resolveAfricanCountryLogo(countryName || undefined);
+
+    // Sur iOS/Android natif, RN Image ne rend pas les .svg directement : prioriser PNG équivalent
+    if (Platform.OS !== 'web' && flagUrl?.toLowerCase().endsWith('.svg')) {
+      push(pngFallback);
+      push(flagUrl);
+    } else {
+      push(flagUrl);
+      push(pngFallback);
+    }
+    return list;
+  }, [flagUrl, countryName, countryCode]);
+
+  const active = failedStage < candidates.length ? candidates[failedStage] : null;
+  const height = Math.round(size * 0.72);
+
+  if (!active) {
+    return <Ionicons name="globe-outline" size={Math.max(12, size - 2)} color="#94A3B8" />;
+  }
+
+  return (
+    <Image
+      source={{ uri: active }}
+      style={{ width: size, height, borderRadius: 2 }}
+      resizeMode="cover"
+      onError={() => {
+        footballLogoRegistry.markUrlFailed(active);
+        setFailedStage((prev) => prev + 1);
+      }}
+    />
+  );
+};
+
+function mapGeoContinentToLegacy(c: FootballContinent): SportsLeague['continent'] {
+  if (c === 'Europe') return 'Europe';
+  if (c === 'Afrique') return 'Afrique';
+  if (c === 'Amérique du Sud' || c === 'Amérique du Nord') return 'Amerique';
+  if (c === 'Asie' || c === 'Océanie') return 'Asie';
+  return 'International';
+}
+
+function mapApiLeagueToPicker(item: ApiFootballLeagueItem): EnrichedPickerCompetition {
+  const countryName = item.country?.name || 'World';
+  const countryFr = item.meta?.countryNameFr || getFrenchCountryName(countryName);
+  const geoContinent =
+    item.meta?.continent || resolveCompetitionContinent(countryName, item.league.name);
+  const isWomen = item.meta?.isWomen ?? isWomenCompetition(item.league.name);
+  const divisionTier =
+    item.meta?.divisionTier ?? inferDivisionTier(item.league.name, item.league.type, item.league.id);
+  const seasons = (item.seasons || [])
+    .map((s) => Number(s.year))
+    .filter((y) => Number.isInteger(y))
+    .sort((a, b) => b - a);
+  const currentSeasonObj = (item.seasons || []).find((s) => s.current);
+  const currentSeason = item.meta?.currentSeason ?? currentSeasonObj?.year ?? seasons[0] ?? null;
+
+  const isNationalComp =
+    (countryName === 'World' || countryName === 'International') &&
+    /(world cup|euro|nations league|africa cup|afcon|copa america|gold cup|asian cup|olympics|friendlies)/i.test(
+      item.league.name
+    );
+
+  const category: SportsLeague['category'] = isNationalComp
+    ? 'national'
+    : divisionTier <= 1
+    ? 'major'
+    : divisionTier <= 4
+    ? 'lower'
+    : 'exotic';
+
+  return {
+    id: String(item.league.id),
+    apiId: item.league.id,
+    name: item.league.name,
+    sport: 'Football',
+    country: countryFr,
+    countryFr,
+    countryCode: item.country?.code || null,
+    countryFlag:
+      item.country?.flag ||
+      footballLogoRegistry.resolveOfficialCountryFlag(countryName, item.country?.code),
+    continent: mapGeoContinentToLegacy(geoContinent),
+    geoContinent,
+    leagueType: item.league.type || 'League',
+    isWomen,
+    divisionTier,
+    seasons,
+    currentSeason,
+    badge: item.league.logo || '',
+    logo: item.league.logo || '',
+    teams: [],
+    teamsCount: item.meta?.teamsCount || 0,
+    category,
+  };
 }
 
 export const SportsPickerModal: React.FC<SportsPickerModalProps> = ({
@@ -70,287 +233,426 @@ export const SportsPickerModal: React.FC<SportsPickerModalProps> = ({
   const { theme } = useThemeStore();
   const { customLeagues, customTeams } = useBetStore();
   const { modalSheetStyle } = useResponsive();
+
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState<PickerCategoryTab>('Tous');
   const [useLeagueConstraint, setUseLeagueConstraint] = useState<boolean>(!!filterCompetitionId);
+  const [expandedCountry, setExpandedCountry] = useState<string | null>(null);
 
-  // États dynamiques pour l'API REST TheSportsDB
-  const [apiLeagues, setApiLeagues] = useState<SportsLeague[]>([]);
+  // États catalogue API-Football V3
+  const [apiLeagues, setApiLeagues] = useState<EnrichedPickerCompetition[]>([]);
   const [loadingLeagues, setLoadingLeagues] = useState<boolean>(false);
-  const [dynamicTeams, setDynamicTeams] = useState<SportsTeam[]>([]);
+  const [dynamicTeams, setDynamicTeams] = useState<EnrichedPickerTeam[]>([]);
   const [loadingTeams, setLoadingTeams] = useState<boolean>(false);
+  const [selectedSeason, setSelectedSeason] = useState<number | undefined>(undefined);
+  const [availableSeasons, setAvailableSeasons] = useState<number[]>([]);
+  const [teamPlanNote, setTeamPlanNote] = useState<string | null>(null);
 
-  // Helper continent pour les catégories
-  const getContinentForCountry = (country?: string): 'Europe' | 'Afrique' | 'Amerique' | 'Asie' | 'International' => {
-    if (!country) return 'International';
-    if (isAfricanCountryName(country)) return 'Afrique';
-    const c = country.toLowerCase();
-    const europe = ['england', 'angleterre', 'spain', 'espagne', 'france', 'germany', 'allemagne', 'italy', 'italie', 'portugal', 'netherlands', 'pays-bas', 'belgium', 'belgique', 'turkey', 'turquie', 'scotland', 'ecosse'];
-    if (europe.some((e) => c.includes(e))) return 'Europe';
-    const amerique = ['usa', 'united states', 'etats-unis', 'brazil', 'bresil', 'argentina', 'argentine', 'mexico', 'mexique', 'colombia', 'colombie', 'chile', 'chili'];
-    if (amerique.some((am) => c.includes(am))) return 'Amerique';
-    const asie = ['saudi arabia', 'arabie saoudite', 'japan', 'japon', 'south korea', 'coree du sud', 'china', 'chine', 'qatar', 'uae'];
-    if (asie.some((as) => c.includes(as))) return 'Asie';
-    return 'International';
-  };
-
-  const isAfricanCompetition = (comp: Competition | SportsLeague): boolean => {
-    const idLower = (comp.id || '').toLowerCase();
-    const nameLower = (comp.name || '').toLowerCase();
-    return (
-      comp.continent === 'Afrique' ||
-      idLower.includes('caf') ||
-      idLower === 'afcon' ||
-      nameLower.includes('afrique') ||
-      nameLower.includes('caf ') ||
-      isAfricanCountryName(comp.country)
-    );
-  };
-
-  // Charger les championnats dynamiquement dès l'ouverture (API-Football en priorité)
+  // Charger le catalogue complet API-Football V3 dès l'ouverture (servi depuis cache SQLite + AsyncStorage)
   useEffect(() => {
-    if (visible && mode === 'competition') {
-      if (apiLeagues.length === 0) {
-        setLoadingLeagues(true);
-        apiFootballService
-          .getLeagues()
-          .then((fbLeagues) => {
-            if (fbLeagues && fbLeagues.length > 0) {
-              const mapped: SportsLeague[] = fbLeagues.map((item) => ({
-                id: String(item.league.id),
-                name: item.league.name,
-                sport: 'Football',
-                country: item.country.name,
-                continent: getContinentForCountry(item.country.name),
-                badge: item.league.logo,
-                logo: item.league.logo,
-                teams: [],
-                category: 'major',
-              }));
-              setApiLeagues(mapped);
-            } else {
-              return fetchAllLeagues().then((leagues) => setApiLeagues(leagues));
-            }
-          })
-          .catch(() => {
-            fetchAllLeagues()
-              .then((leagues) => setApiLeagues(leagues))
-              .catch(() => {});
-          })
-          .finally(() => {
-            setLoadingLeagues(false);
-          });
-      }
-    }
-  }, [visible, mode, apiLeagues.length]);
+    if (!visible) return;
+    if (apiLeagues.length > 0) return;
 
-  // Réinitialiser la recherche uniquement à l'ouverture de la modale
+    let cancelled = false;
+    setLoadingLeagues(true);
+    apiFootballService
+      .getLeagues()
+      .then((fbLeagues) => {
+        if (cancelled) return;
+        if (fbLeagues && fbLeagues.length > 0) {
+          const mapped = fbLeagues.map(mapApiLeagueToPicker);
+          setApiLeagues(mapped);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoadingLeagues(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, apiLeagues.length]);
+
+  // Réinitialiser les états locaux à l'ouverture de la modale
   useEffect(() => {
     if (visible) {
       setSearchQuery('');
       setUseLeagueConstraint(!!filterCompetitionId);
       setActiveTab(initialCategoryTab || 'Tous');
+      setExpandedCountry(null);
+      setSelectedSeason(undefined);
+      setTeamPlanNote(null);
     }
   }, [visible, filterCompetitionId, initialCategoryTab]);
 
-  // Charge les équipes dynamiquement de la ligue sélectionnée
-  useEffect(() => {
-    if (visible && mode === 'team') {
-      const targetLeague =
-        filterCompetitionId ||
-        (selectedId && !selectedId.startsWith('team-') ? selectedId : undefined);
-
-      // Trouver la ligue correspondante (nom ou ID)
-      let leagueName = targetLeague;
-      let leagueNumericId: number | undefined;
-
-      if (targetLeague) {
-        const matchedCatalog = SPORTS_CATALOG.find((c) => c.id === targetLeague || c.name === targetLeague);
-        const matchedApi = apiLeagues.find((l) => l.id === targetLeague || l.name === targetLeague);
-
-        if (matchedCatalog) {
-          leagueName = matchedCatalog.name;
-        } else if (matchedApi) {
-          leagueName = matchedApi.name;
-        }
-
-        // Extraire l'ID numérique pour API-Football
-        if (!isNaN(Number(targetLeague))) {
-          leagueNumericId = Number(targetLeague);
-        } else if (matchedApi && !isNaN(Number(matchedApi.id))) {
-          leagueNumericId = Number(matchedApi.id);
-        }
-      }
-
-      if (targetLeague) {
-        setLoadingTeams(true);
-
-        // 1. Tenter via API-Football
-        const promise = leagueNumericId
-          ? apiFootballService.getTeams(leagueNumericId)
-          : apiFootballService.getTeams(targetLeague);
-
-        promise
-          .then((fbTeams) => {
-            if (fbTeams && fbTeams.length > 0) {
-              const mapped: SportsTeam[] = fbTeams.map((item) => ({
-                id: `team-${item.team.id}`,
-                name: item.team.name,
-                shortName: item.team.code || undefined,
-                badge: item.team.logo,
-                logo: item.team.logo,
-                country: item.team.country,
-                leagueId: String(leagueNumericId || targetLeague),
-                leagueName: leagueName,
-              }));
-              setDynamicTeams(mapped);
-            } else if (leagueName) {
-              return fetchTeamsByLeague(leagueName).then((teams) => setDynamicTeams(teams));
-            }
-          })
-          .catch(() => {
-            if (leagueName) {
-              fetchTeamsByLeague(leagueName)
-                .then((teams) => setDynamicTeams(teams))
-                .catch(() => {});
-            }
-          })
-          .finally(() => {
-            setLoadingTeams(false);
-          });
-      }
-    }
-  }, [visible, filterCompetitionId, mode, selectedId]);
-
-  // Catégories disponibles
-  const tabs: PickerCategoryTab[] = [
-    'Tous',
-    'Afrique',
-    'Europe',
-    'Amérique',
-    'Asie',
-    'Football Réel',
-    'FIFA',
-    'Sélections',
-    'Exotiques',
-    'Fictifs / Cyber',
-    'Personnalisés',
-  ];
-
-  // Trouver la compétition filtrée active
-  const constrainedCompetition = useMemo(() => {
+  // Compétition active résolue (API-Football en priorité, puis SPORTS_CATALOG, puis Custom)
+  const constrainedCompetition = useMemo<EnrichedPickerCompetition | Competition | undefined>(() => {
     if (!filterCompetitionId) return undefined;
-    return (
-      SPORTS_CATALOG.find((c) => c.id === filterCompetitionId || c.name === filterCompetitionId) ||
-      apiLeagues.find((l) => l.id === filterCompetitionId || l.name === filterCompetitionId)
+    const clean = filterCompetitionId.trim().toLowerCase();
+    const fromApi = apiLeagues.find(
+      (l) =>
+        l.id.toLowerCase() === clean ||
+        l.name.toLowerCase() === clean ||
+        (l.apiId !== undefined && String(l.apiId) === clean)
     );
-  }, [filterCompetitionId, apiLeagues]);
+    if (fromApi) return fromApi;
 
-  // Fusionner les ligues de l'API avec le catalogue local pour une couverture exhaustive
-  const combinedCompetitions = useMemo(() => {
-    const list: Array<Competition | SportsLeague> = [];
-    const seenNames = new Set<string>();
+    const fromCatalog = SPORTS_CATALOG.find(
+      (c) => c.id.toLowerCase() === clean || c.name.toLowerCase() === clean
+    );
+    if (fromCatalog) return fromCatalog;
 
-    // 1. Ajouter d'abord le catalogue local riche (avec toutes les équipes et logos officiels actuels)
-    for (const sc of SPORTS_CATALOG) {
-      seenNames.add(sc.name.toLowerCase());
-      list.push(sc);
+    const fromCustom = customLeagues.find(
+      (cl) => cl.id.toLowerCase() === clean || cl.name.toLowerCase() === clean
+    );
+    if (fromCustom) {
+      return {
+        id: fromCustom.id,
+        name: fromCustom.name,
+        category: 'major',
+        sport: fromCustom.sport || 'Football',
+        country: fromCustom.country || 'Personnalisé',
+        logo: fromCustom.logo || '',
+        teams: [],
+      };
+    }
+    return undefined;
+  }, [filterCompetitionId, apiLeagues, customLeagues]);
+
+  // Charge toutes les équipes de la ligue & saison sélectionnées via API-Football V3 (pagination complète)
+  useEffect(() => {
+    if (!visible || mode !== 'team') return;
+
+    const targetLeague =
+      filterCompetitionId ||
+      (selectedId && !selectedId.startsWith('team-') ? selectedId : undefined);
+
+    if (!targetLeague) {
+      setDynamicTeams([]);
+      return;
     }
 
-    // 2. Compléter avec les ligues de l'API si non présentes
-    for (const al of apiLeagues) {
-      if (!seenNames.has(al.name.toLowerCase())) {
-        seenNames.add(al.name.toLowerCase());
-        list.push(al);
-      }
+    // Ne pas appeler API-Football pour les ligues FIFA eSport ou Custom créées localement
+    const targetLower = targetLeague.toLowerCase();
+    if (
+      targetLower.startsWith('custo-') ||
+      targetLower.includes('fifa') ||
+      targetLower.includes('fc2') ||
+      (constrainedCompetition as any)?.category === 'fifa'
+    ) {
+      setDynamicTeams([]);
+      setAvailableSeasons([]);
+      return;
     }
 
-    // 3. Ajouter les ligues personnalisées créées dans le Studio (sans dupliquer celles déjà dans SPORTS_CATALOG)
+    const matchedApi = apiLeagues.find(
+      (l) => l.id === targetLeague || l.name.toLowerCase() === targetLower
+    );
+    const matchedCatalog = SPORTS_CATALOG.find(
+      (c) => c.id === targetLeague || c.name.toLowerCase() === targetLower
+    );
+    const leagueName = matchedApi?.name || matchedCatalog?.name || targetLeague;
+    const countryHint = matchedApi?.country || matchedCatalog?.country;
+    const resolvedNumericId =
+      matchedApi?.apiId ??
+      footballLogoRegistry.resolveApiLeagueId(targetLeague, leagueName, countryHint);
+
+    let cancelled = false;
+    setLoadingTeams(true);
+    setTeamPlanNote(null);
+
+    apiFootballService
+      .getTeamsDetailed(resolvedNumericId ?? targetLeague, {
+        season: selectedSeason,
+        countryHint,
+      })
+      .then((res) => {
+        if (cancelled) return;
+        const mapped: EnrichedPickerTeam[] = (res.teams || []).map((item: ApiFootballTeamItem) => ({
+          id: `team-${item.team.id}`,
+          apiTeamId: item.team.id,
+          name: item.team.name,
+          shortName: item.team.code || undefined,
+          badge: item.team.logo || '',
+          logo: item.team.logo || '',
+          country: item.team.country || undefined,
+          national: Boolean(item.team.national),
+          season: res.season,
+          leagueId: String(resolvedNumericId ?? targetLeague),
+          leagueName,
+        }));
+        setDynamicTeams(mapped);
+        if (res.availableSeasons && res.availableSeasons.length > 0) {
+          setAvailableSeasons(res.availableSeasons);
+        } else if (matchedApi?.seasons && matchedApi.seasons.length > 0) {
+          setAvailableSeasons(matchedApi.seasons);
+        }
+        if (res.season && selectedSeason === undefined) {
+          setSelectedSeason(res.season);
+        }
+        setTeamPlanNote(res.planLimitation);
+      })
+      .catch(() => {
+        if (!cancelled) setDynamicTeams([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingTeams(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, mode, filterCompetitionId, selectedId, selectedSeason, apiLeagues, constrainedCompetition]);
+
+  // Onglets de navigation couvrant toutes les zones géographiques & types demandés
+  const tabs: PickerCategoryTab[] = useMemo(
+    () =>
+      mode === 'competition'
+        ? [
+            'Tous',
+            'Par Pays',
+            'Europe',
+            'Afrique',
+            'Amérique du Sud',
+            'Amérique du Nord',
+            'Asie',
+            'Océanie',
+            'International',
+            'Féminin',
+            'Coupes',
+            'Sélections',
+            'FIFA',
+            'Personnalisés',
+          ]
+        : [
+            'Tous',
+            'Europe',
+            'Afrique',
+            'Amérique du Sud',
+            'Amérique du Nord',
+            'Asie',
+            'Océanie',
+            'Sélections',
+            'FIFA',
+            'Personnalisés',
+          ],
+    [mode]
+  );
+
+  // Fusion intelligente : catalogue API-Football V3 EN PRIORITÉ + compléments FIFA / Custom / fallback local
+  const combinedCompetitions = useMemo<EnrichedPickerCompetition[]>(() => {
+    const list: EnrichedPickerCompetition[] = [];
+    const seenApiIds = new Set<number>();
+    const seenCountryNameKeys = new Set<string>();
+
+    // 1. Ligues personnalisées créées dans le Studio en tête si présentes
     for (const cl of customLeagues) {
-      if (seenNames.has(cl.name.toLowerCase())) continue;
-      seenNames.add(cl.name.toLowerCase());
       const cTeams: Team[] = customTeams
         .filter((ct) => ct.leagueId === cl.id)
         .map((ct) => ({
           id: ct.id,
           name: ct.name,
           shortName: ct.shortName,
-          logo: ct.logo || `https://ui-avatars.com/api/?name=${encodeURIComponent(ct.name)}&background=243DB5&color=FFFFFF&size=128&bold=true&rounded=true`,
+          logo: ct.logo || '',
           country: ct.country || cl.country,
           leagueId: cl.id,
         }));
 
-      list.unshift({
+      const geoCont = resolveCompetitionContinent(cl.country, cl.name);
+      list.push({
         id: cl.id,
         name: cl.name,
         category: 'custom' as any,
         sport: cl.sport || 'Football',
         country: cl.country || 'Personnalisé',
-        logo: cl.logo || `https://ui-avatars.com/api/?name=${encodeURIComponent(cl.name)}&background=243DB5&color=FFFFFF&size=128&bold=true&rounded=true`,
+        countryFr: cl.country || 'Personnalisé',
+        geoContinent: geoCont,
+        continent: mapGeoContinentToLegacy(geoCont),
+        badge: cl.logo || '',
+        logo: cl.logo || '',
         teams: cTeams,
+        teamsCount: cTeams.length,
+        divisionTier: 0,
       });
     }
 
-    return list.length > 0 ? list : SPORTS_CATALOG;
-  }, [apiLeagues, customLeagues, customTeams]);
-
-  // Liste des Compétitions filtrées
-  const filteredCompetitions = useMemo(() => {
-    if (mode !== 'competition') return [];
-    let list = combinedCompetitions;
-
-    // Filtre par Onglet de Catégorie
-    if (activeTab === 'Afrique') {
-      list = list.filter(isAfricanCompetition);
-    } else if (activeTab === 'Europe') {
-      list = list.filter((c) => c.continent === 'Europe' || c.country === 'Angleterre' || c.country === 'Espagne' || c.country === 'Italie' || c.country === 'Allemagne' || c.country === 'France' || c.country === 'Portugal' || c.country === 'Pays-Bas' || c.country === 'Turquie' || c.country === 'Belgique' || c.country === 'Ecosse' || c.country === 'Grece' || c.country === 'Autriche' || c.country === 'Suisse' || c.country === 'Danemark' || c.country === 'Suede');
-    } else if (activeTab === 'Amérique') {
-      list = list.filter((c) => c.continent === 'Amerique' || c.country === 'Etats-Unis' || c.country === 'Bresil' || c.country === 'Argentine' || c.country === 'Mexique' || c.country === 'Colombie' || c.country === 'Chili' || c.country === 'Uruguay' || c.country === 'Equateur' || c.country === 'Perou' || c.country === 'Paraguay' || c.country === 'Canada' || c.country === 'Costa Rica' || c.country === 'Bolivie' || c.country === 'Venezuela');
-    } else if (activeTab === 'Asie') {
-      list = list.filter((c) => c.continent === 'Asie' || c.country === 'Arabie Saoudite' || c.country === 'Japon' || c.country === 'Coree du Sud' || c.country === 'Australie' || c.country === 'Emirats Arabes Unis' || c.country === 'Qatar' || c.country === 'Chine' || c.country === 'Inde' || c.country === 'Iran' || c.country === 'Thailande' || c.country === 'Indonesie' || c.country === 'Ouzbekistan' || c.country === 'Malaisie' || c.country === 'Vietnam' || c.country === 'Nouvelle-Zelande');
-    } else if (activeTab === 'FIFA') {
-      list = list.filter((c) => c.category === 'fifa' || c.name.startsWith('FIFA') || c.name.startsWith('FC '));
-    } else if (activeTab === 'Football Réel') {
-      list = list.filter((c) => c.category === 'major' || c.category === 'lower' || c.category === 'exotic');
-    } else if (activeTab === 'Sélections') {
-      list = list.filter((c) => c.category === 'national');
-    } else if (activeTab === 'Exotiques') {
-      list = list.filter((c) => c.category === 'exotic');
-    } else if (activeTab === 'Fictifs / Cyber') {
-      list = list.filter((c) => c.category === 'cybersport');
-    } else if (activeTab === 'Personnalisés') {
-      list = list.filter((c) => (c as any).category === 'custom' || c.id.startsWith('custo-'));
+    // 2. Catalogue complet API-Football V3 (TOUTES divisions, coupes, continents, féminin)
+    for (const al of apiLeagues) {
+      if (al.apiId) seenApiIds.add(al.apiId);
+      const ck = `${normalizeGeoKey(al.countryFr || al.country)}::${normalizeGeoKey(al.name)}`;
+      seenCountryNameKeys.add(ck);
+      list.push(al);
     }
 
-    // Filtre par Requête texte
+    // 3. Compléter avec FIFA / Cyber / entrées locales absentes du flux API (sans dupliquer!)
+    for (const sc of SPORTS_CATALOG) {
+      const isFifaOrCyber = sc.category === 'fifa' || sc.category === 'cybersport';
+      const idMatch = sc.logo?.match(/leagues\/(\d+)\.png/);
+      const scApiId = idMatch ? parseInt(idMatch[1], 10) : undefined;
+      if (!isFifaOrCyber && scApiId && seenApiIds.has(scApiId)) continue;
+
+      const scCountryFr = getFrenchCountryName(sc.country);
+      const ck = `${normalizeGeoKey(scCountryFr)}::${normalizeGeoKey(sc.name)}`;
+      if (!isFifaOrCyber && seenCountryNameKeys.has(ck)) continue;
+
+      const geoCont = resolveCompetitionContinent(sc.country, sc.name);
+      list.push({
+        id: sc.id,
+        apiId: scApiId,
+        name: sc.name,
+        sport: sc.sport,
+        country: scCountryFr,
+        countryFr: scCountryFr,
+        countryFlag: footballLogoRegistry.resolveOfficialCountryFlag(sc.country),
+        continent: sc.continent || mapGeoContinentToLegacy(geoCont),
+        geoContinent: geoCont,
+        leagueType: /cup|coupe|copa|coppa|pokal/i.test(sc.name) ? 'Cup' : 'League',
+        isWomen: isWomenCompetition(sc.name),
+        divisionTier: isFifaOrCyber ? 5 : inferDivisionTier(sc.name, 'League', scApiId),
+        badge: sc.logo,
+        logo: sc.logo,
+        teams: sc.teams,
+        teamsCount: sc.teams?.length || 0,
+        category: sc.category,
+        matchesCount: sc.matchesCount,
+        isNew: sc.isNew,
+      });
+    }
+
+    return list;
+  }, [apiLeagues, customLeagues, customTeams]);
+
+  const matchesCategoryTab = useCallback(
+    (comp: EnrichedPickerCompetition, tab: PickerCategoryTab): boolean => {
+      if (tab === 'Tous' || tab === 'Par Pays') return true;
+      const geo = comp.geoContinent || resolveCompetitionContinent(comp.country, comp.name);
+      const isFifa = comp.category === 'fifa' || comp.name.startsWith('FIFA') || comp.name.startsWith('FC ');
+      const isCustom = (comp as any).category === 'custom' || comp.id.startsWith('custo-');
+
+      switch (tab) {
+        case 'Europe':
+          return !isFifa && geo === 'Europe';
+        case 'Afrique':
+          return !isFifa && (geo === 'Afrique' || isAfricanCountryName(comp.country));
+        case 'Amérique du Sud':
+          return !isFifa && geo === 'Amérique du Sud';
+        case 'Amérique du Nord':
+          return !isFifa && geo === 'Amérique du Nord';
+        case 'Amérique':
+          return !isFifa && (geo === 'Amérique du Sud' || geo === 'Amérique du Nord');
+        case 'Asie':
+          return !isFifa && geo === 'Asie';
+        case 'Océanie':
+          return !isFifa && geo === 'Océanie';
+        case 'International':
+          return !isFifa && geo === 'International';
+        case 'Féminin':
+          return Boolean(comp.isWomen || isWomenCompetition(comp.name));
+        case 'Coupes':
+          return !isFifa && String(comp.leagueType || '').toLowerCase() === 'cup';
+        case 'Sélections':
+          return comp.category === 'national';
+        case 'FIFA':
+          return isFifa;
+        case 'Football Réel':
+          return !isFifa && !isCustom && comp.category !== 'cybersport';
+        case 'Exotiques':
+          return comp.category === 'exotic';
+        case 'Fictifs / Cyber':
+          return comp.category === 'cybersport';
+        case 'Personnalisés':
+          return isCustom;
+        default:
+          return true;
+      }
+    },
+    []
+  );
+
+  // Liste plate des compétitions filtrées
+  const filteredCompetitions = useMemo(() => {
+    if (mode !== 'competition') return [];
+    let list = combinedCompetitions.filter((c) => matchesCategoryTab(c, activeTab));
+
     if (searchQuery.trim() !== '') {
-      const q = searchQuery.trim().toLowerCase();
+      const q = normalizeGeoKey(searchQuery);
       list = list.filter(
         (c) =>
-          c.name.toLowerCase().includes(q) ||
-          (c.country && c.country.toLowerCase().includes(q)) ||
-          (c.teams && c.teams.some((t) => t.name.toLowerCase().includes(q)))
+          normalizeGeoKey(c.name).includes(q) ||
+          normalizeGeoKey(c.country).includes(q) ||
+          normalizeGeoKey(c.countryFr).includes(q) ||
+          normalizeGeoKey(c.geoContinent).includes(q) ||
+          (c.teams && c.teams.some((t) => normalizeGeoKey(t.name).includes(q)))
       );
     }
 
     return list;
-  }, [mode, activeTab, searchQuery, combinedCompetitions]);
+  }, [mode, activeTab, searchQuery, combinedCompetitions, matchesCategoryTab]);
 
-  // Liste des Équipes filtrées (combinant API dynamique et catalogue)
+  // Organisation hiérarchique par PAYS -> CHAMPIONNATS (D1, D2, D3, Coupes, Féminin, ...)
+  const groupedByCountry = useMemo(() => {
+    if (mode !== 'competition' || activeTab !== 'Par Pays') return [];
+
+    const map = new Map<
+      string,
+      {
+        countryKey: string;
+        countryDisplay: string;
+        countryCode?: string | null;
+        flagUrl?: string | null;
+        continent: FootballContinent;
+        leagues: EnrichedPickerCompetition[];
+      }
+    >();
+
+    for (const comp of filteredCompetitions) {
+      if (comp.category === 'fifa' || comp.category === 'cybersport') continue;
+      const cDisplay = comp.countryFr || comp.country || 'International';
+      const cKey = normalizeGeoKey(cDisplay);
+      let g = map.get(cKey);
+      if (!g) {
+        g = {
+          countryKey: cKey,
+          countryDisplay: cDisplay,
+          countryCode: comp.countryCode,
+          flagUrl: comp.countryFlag || footballLogoRegistry.resolveOfficialCountryFlag(cDisplay, comp.countryCode),
+          continent: comp.geoContinent || resolveCompetitionContinent(cDisplay, ''),
+          leagues: [],
+        };
+        map.set(cKey, g);
+      }
+      if (!g.flagUrl && comp.countryFlag) g.flagUrl = comp.countryFlag;
+      g.leagues.push(comp);
+    }
+
+    const groups = Array.from(map.values()).map((g) => {
+      g.leagues.sort((a, b) => {
+        const tierDiff = (a.divisionTier ?? 50) - (b.divisionTier ?? 50);
+        if (tierDiff !== 0) return tierDiff;
+        return a.name.localeCompare(b.name, 'fr');
+      });
+      return g;
+    });
+
+    groups.sort((a, b) => compareCountryDisplayOrder(a.countryDisplay, b.countryDisplay));
+    return groups;
+  }, [mode, activeTab, filteredCompetitions]);
+
+  // Liste des équipes filtrées (API-Football en priorité absolue, sans mélange clubs/sélections ni doublon)
   const filteredTeams = useMemo(() => {
     if (mode !== 'team') return [];
 
-    // Rassemblement des équipes dynamiques de l'API + locales
-    let allTeamEntries: { team: Team | SportsTeam; comp: Competition | SportsLeague }[] = [];
+    let allTeamEntries: { team: Team | SportsTeam | EnrichedPickerTeam; comp: Competition | SportsLeague | EnrichedPickerCompetition }[] = [];
 
-    // 1. Si on a des équipes dynamiques de l'API pour la ligue choisie
+    // 1. Équipes API-Football V3 complètes de la ligue sélectionnée (toutes pages)
     if (dynamicTeams.length > 0) {
-      const parentComp: SportsLeague = (constrainedCompetition as SportsLeague) || {
+      const parentComp: EnrichedPickerCompetition = (constrainedCompetition as EnrichedPickerCompetition) || {
         id: filterCompetitionId || 'api-league',
         name: filterCompetitionId || 'Championnat',
         sport: 'Football',
-        badge: 'https://r2.thesportsdb.com/images/media/league/badge/gasy9d1737743125.png',
-        logo: 'https://r2.thesportsdb.com/images/media/league/badge/gasy9d1737743125.png',
+        badge: '',
+        logo: '',
         teams: [],
       };
       for (const t of dynamicTeams) {
@@ -358,31 +660,25 @@ export const SportsPickerModal: React.FC<SportsPickerModalProps> = ({
       }
     }
 
-    // 2. Ajouter les équipes du catalogue local (pour garantir fallback immédiat)
-    for (const comp of SPORTS_CATALOG) {
-      for (const team of comp.teams) {
-        allTeamEntries.push({ team, comp });
-      }
-    }
-
-    // 3. Ajouter les équipes personnalisées du store
+    // 2. Équipes personnalisées créées dans le Studio
     for (const ct of customTeams) {
       const parentComp = customLeagues.find((cl) => cl.id === ct.leagueId);
-      const compObj: Competition = {
+      const compObj: EnrichedPickerCompetition = {
         id: ct.leagueId,
         name: parentComp ? parentComp.name : 'Championnat personnalisé',
         category: 'custom' as any,
         sport: parentComp?.sport || 'Football',
         country: parentComp?.country || 'Personnalisé',
+        badge: parentComp?.logo || '',
         logo: parentComp?.logo || '',
         teams: [],
       };
-      allTeamEntries.unshift({
+      allTeamEntries.push({
         team: {
           id: ct.id,
           name: ct.name,
           shortName: ct.shortName,
-          logo: ct.logo || `https://ui-avatars.com/api/?name=${encodeURIComponent(ct.name)}&background=243DB5&color=FFFFFF&size=128&bold=true&rounded=true`,
+          logo: ct.logo || '',
           country: ct.country,
           leagueId: ct.leagueId,
         },
@@ -390,114 +686,121 @@ export const SportsPickerModal: React.FC<SportsPickerModalProps> = ({
       });
     }
 
-    // Restriction optionnelle à la ligue choisie
+    // 3. Complément catalogue local uniquement si non restreint OU si aucune équipe API n'a été trouvée
+    if (!useLeagueConstraint || dynamicTeams.length === 0) {
+      for (const comp of SPORTS_CATALOG) {
+        for (const team of comp.teams) {
+          allTeamEntries.push({ team, comp });
+        }
+      }
+    }
+
+    // Restriction à la ligue active
     if (useLeagueConstraint && filterCompetitionId) {
       const cleanFilter = filterCompetitionId.trim().toLowerCase();
       const normFilter = cleanFilter.replace(/[^a-z0-9]/g, '');
       const isFifaFilter = cleanFilter.includes('fifa') || cleanFilter.includes('fc2') || cleanFilter.startsWith('fc ');
-      const isLaLigaFilter =
-        !isFifaFilter &&
-        (cleanFilter === 'la-liga' ||
-          cleanFilter === 'laliga' ||
-          cleanFilter === '140' ||
-          cleanFilter === '4335' ||
-          cleanFilter === 'la liga' ||
-          cleanFilter === 'spanish la liga' ||
-          cleanFilter.includes('la liga ea') ||
-          cleanFilter.includes('laliga ea'));
+      const constrainedApiId = (constrainedCompetition as EnrichedPickerCompetition)?.apiId;
 
       allTeamEntries = allTeamEntries.filter((e) => {
-        const compId = e.comp.id.toLowerCase();
-        const compName = e.comp.name.toLowerCase();
+        const compId = String(e.comp.id || '').toLowerCase();
+        const compName = String(e.comp.name || '').toLowerCase();
+        const compApiId = (e.comp as EnrichedPickerCompetition).apiId;
+        const teamLeagueId = String((e.team as any).leagueId || '').toLowerCase();
+
+        if (constrainedApiId && (compApiId === constrainedApiId || teamLeagueId === String(constrainedApiId))) {
+          return true;
+        }
+        if (compId === cleanFilter || compName === cleanFilter || teamLeagueId === cleanFilter) {
+          return true;
+        }
         const normCompId = compId.replace(/[^a-z0-9]/g, '');
         const normCompName = compName.replace(/[^a-z0-9]/g, '');
         const isCompFifa = e.comp.category === 'fifa' || compId.includes('fifa') || compId.includes('fc2');
-
-        if (isLaLigaFilter && !isCompFifa) {
-          if (
-            compId === 'la-liga' ||
-            compId === 'laliga' ||
-            compId === '140' ||
-            compId === '4335' ||
-            compName.includes('la liga') ||
-            compName.includes('laliga')
-          ) {
-            return true;
-          }
-        }
-
         return (
-          compId === cleanFilter ||
-          compName === cleanFilter ||
-          (normFilter.length >= 4 &&
-            isCompFifa === isFifaFilter &&
-            (normCompId === normFilter || normCompName === normFilter || normCompName.includes(normFilter) || normFilter.includes(normCompName)))
+          normFilter.length >= 4 &&
+          isCompFifa === isFifaFilter &&
+          (normCompId === normFilter ||
+            normCompName === normFilter ||
+            normCompName.includes(normFilter) ||
+            normFilter.includes(normCompName))
         );
       });
     }
 
     // Filtre par Onglet de Catégorie
-    if (activeTab === 'Afrique') {
-      allTeamEntries = allTeamEntries.filter((e) => isAfricanCompetition(e.comp));
-    } else if (activeTab === 'Europe') {
-      allTeamEntries = allTeamEntries.filter((e) => e.comp.continent === 'Europe' || e.comp.country === 'Angleterre' || e.comp.country === 'Espagne' || e.comp.country === 'Italie' || e.comp.country === 'Allemagne' || e.comp.country === 'France' || e.comp.country === 'Portugal' || e.comp.country === 'Pays-Bas' || e.comp.country === 'Turquie' || e.comp.country === 'Belgique' || e.comp.country === 'Ecosse' || e.comp.country === 'Grece' || e.comp.country === 'Autriche' || e.comp.country === 'Suisse' || e.comp.country === 'Danemark' || e.comp.country === 'Suede');
-    } else if (activeTab === 'Amérique') {
-      allTeamEntries = allTeamEntries.filter((e) => e.comp.continent === 'Amerique' || e.comp.country === 'Etats-Unis' || e.comp.country === 'Bresil' || e.comp.country === 'Argentine' || e.comp.country === 'Mexique' || e.comp.country === 'Colombie' || e.comp.country === 'Chili' || e.comp.country === 'Uruguay' || e.comp.country === 'Equateur' || e.comp.country === 'Perou' || e.comp.country === 'Paraguay' || e.comp.country === 'Canada' || e.comp.country === 'Costa Rica' || e.comp.country === 'Bolivie' || e.comp.country === 'Venezuela');
-    } else if (activeTab === 'Asie') {
-      allTeamEntries = allTeamEntries.filter((e) => e.comp.continent === 'Asie' || e.comp.country === 'Arabie Saoudite' || e.comp.country === 'Japon' || e.comp.country === 'Coree du Sud' || e.comp.country === 'Australie' || e.comp.country === 'Emirats Arabes Unis' || e.comp.country === 'Qatar' || e.comp.country === 'Chine' || e.comp.country === 'Inde' || e.comp.country === 'Iran' || e.comp.country === 'Thailande' || e.comp.country === 'Indonesie' || e.comp.country === 'Ouzbekistan' || e.comp.country === 'Malaisie' || e.comp.country === 'Vietnam' || e.comp.country === 'Nouvelle-Zelande');
-    } else if (activeTab === 'FIFA') {
-      allTeamEntries = allTeamEntries.filter(
-        (e) => e.comp.category === 'fifa' || e.comp.name.startsWith('FIFA') || e.comp.name.startsWith('FC ')
-      );
-    } else if (activeTab === 'Football Réel') {
-      allTeamEntries = allTeamEntries.filter((e) => e.comp.category === 'major' || e.comp.category === 'lower' || e.comp.category === 'exotic');
-    } else if (activeTab === 'Sélections') {
-      allTeamEntries = allTeamEntries.filter((e) => e.comp.category === 'national');
-    } else if (activeTab === 'Exotiques') {
-      allTeamEntries = allTeamEntries.filter((e) => e.comp.category === 'exotic');
-    } else if (activeTab === 'Fictifs / Cyber') {
-      allTeamEntries = allTeamEntries.filter((e) => e.comp.category === 'cybersport');
-    } else if (activeTab === 'Personnalisés') {
-      allTeamEntries = allTeamEntries.filter(
-        (e) => (e.comp as any).category === 'custom' || e.comp.id.startsWith('custo-')
-      );
+    if (activeTab !== 'Tous') {
+      allTeamEntries = allTeamEntries.filter((e) => {
+        const isNat = Boolean((e.team as EnrichedPickerTeam).national || e.comp.category === 'national');
+        if (activeTab === 'Sélections') return isNat;
+        const enrichedComp: EnrichedPickerCompetition = {
+          ...(e.comp as any),
+          geoContinent:
+            (e.comp as EnrichedPickerCompetition).geoContinent ||
+            resolveCompetitionContinent(e.comp.country || e.team.country, e.comp.name),
+        };
+        return matchesCategoryTab(enrichedComp, activeTab);
+      });
     }
 
-    // Filtre par Requête texte
+    // Filtre recherche texte
     if (searchQuery.trim() !== '') {
-      const q = searchQuery.trim().toLowerCase();
+      const q = normalizeGeoKey(searchQuery);
       allTeamEntries = allTeamEntries.filter(
         (e) =>
-          e.team.name.toLowerCase().includes(q) ||
-          (e.team.shortName && e.team.shortName.toLowerCase().includes(q)) ||
-          (e.team.country && e.team.country.toLowerCase().includes(q)) ||
-          e.comp.name.toLowerCase().includes(q)
+          normalizeGeoKey(e.team.name).includes(q) ||
+          normalizeGeoKey(e.team.shortName).includes(q) ||
+          normalizeGeoKey(e.team.country).includes(q) ||
+          normalizeGeoKey(e.comp.name).includes(q)
       );
     }
 
-    // Déduplication finale par nom d'équipe après filtrage par ligue/catégorie
-    const seenTeams = new Set<string>();
-    const deduplicated: { team: Team | SportsTeam; comp: Competition | SportsLeague }[] = [];
+    // Déduplication propre par identifiant unique API-Football (ou nom + statut national pour les équipes locales)
+    // Ne mélange JAMAIS clubs et équipes nationales !
+    const seenKeys = new Set<string>();
+    const deduplicated: typeof allTeamEntries = [];
     for (const entry of allTeamEntries) {
-      const key = entry.team.name.trim().toLowerCase();
-      if (!seenTeams.has(key)) {
-        seenTeams.add(key);
+      const apiTeamId = (entry.team as EnrichedPickerTeam).apiTeamId;
+      const isNat = Boolean((entry.team as EnrichedPickerTeam).national || entry.comp.category === 'national');
+      const key = apiTeamId
+        ? `id:${apiTeamId}`
+        : `name:${normalizeGeoKey(entry.team.name)}::nat:${isNat ? 1 : 0}`;
+      if (!seenKeys.has(key)) {
+        seenKeys.add(key);
         deduplicated.push(entry);
       }
     }
 
     return deduplicated;
-  }, [mode, activeTab, searchQuery, useLeagueConstraint, filterCompetitionId, dynamicTeams, constrainedCompetition]);
+  }, [
+    mode,
+    activeTab,
+    searchQuery,
+    useLeagueConstraint,
+    filterCompetitionId,
+    dynamicTeams,
+    constrainedCompetition,
+    customTeams,
+    customLeagues,
+    matchesCategoryTab,
+  ]);
+
+  const handleSelectComp = useCallback(
+    (item: EnrichedPickerCompetition) => {
+      if (onSelectCompetition) onSelectCompetition(item);
+      // Préchargement non bloquant des équipes via API-Football V3 (respecte le cache SQLite + AsyncStorage)
+      if (item.apiId) {
+        apiFootballService.getTeamsDetailed(item.apiId, { season: item.currentSeason ?? undefined }).catch(() => {});
+      }
+      onClose();
+    },
+    [onSelectCompetition, onClose]
+  );
 
   if (!visible) return null;
 
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}
-    >
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.modalOverlay}>
         <View
           style={[
@@ -517,8 +820,10 @@ export const SportsPickerModal: React.FC<SportsPickerModalProps> = ({
               </Text>
               <Text style={[styles.sheetSubtitle, { color: theme.textSecondary }]}>
                 {mode === 'competition'
-                  ? `${filteredCompetitions.length} compétitions disponibles`
-                  : `${filteredTeams.length} équipes référencées`}
+                  ? activeTab === 'Par Pays'
+                    ? `${groupedByCountry.length} pays • ${filteredCompetitions.length} compétitions`
+                    : `${filteredCompetitions.length} compétitions disponibles`
+                  : `${filteredTeams.length} équipes référencées${selectedSeason ? ` • Saison ${selectedSeason}` : ''}`}
               </Text>
             </View>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
@@ -544,15 +849,61 @@ export const SportsPickerModal: React.FC<SportsPickerModalProps> = ({
               </View>
               <TouchableOpacity
                 onPress={() => setUseLeagueConstraint(!useLeagueConstraint)}
-                style={[
-                  styles.toggleConstraintBtn,
-                  { borderColor: theme.primary },
-                ]}
+                style={[styles.toggleConstraintBtn, { borderColor: theme.primary }]}
               >
                 <Text style={[styles.toggleConstraintText, { color: theme.primary }]}>
                   {useLeagueConstraint ? 'Tout afficher' : 'Restreindre'}
                 </Text>
               </TouchableOpacity>
+            </View>
+          )}
+
+          {/* Sélecteur de Saison pour les équipes d'une ligue API-Football */}
+          {mode === 'team' && useLeagueConstraint && availableSeasons.length > 1 && (
+            <View style={styles.seasonBarWrap}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.seasonBarContent}
+              >
+                <Text style={[styles.seasonLabel, { color: theme.textSecondary }]}>Saison :</Text>
+                {availableSeasons.slice(0, 8).map((yr) => {
+                  const isActive = selectedSeason === yr;
+                  return (
+                    <TouchableOpacity
+                      key={yr}
+                      onPress={() => setSelectedSeason(yr)}
+                      style={[
+                        styles.seasonChip,
+                        isActive
+                          ? { backgroundColor: theme.primary, borderColor: theme.primary }
+                          : {
+                              backgroundColor: theme.isDark ? '#1E2430' : '#F1F5F9',
+                              borderColor: theme.isDark ? '#334155' : '#CBD5E1',
+                            },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.seasonChipText,
+                          { color: isActive ? '#FFFFFF' : theme.textSecondary },
+                        ]}
+                      >
+                        {yr}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          )}
+
+          {mode === 'team' && teamPlanNote && (
+            <View style={styles.planNoteWrap}>
+              <Ionicons name="information-circle-outline" size={14} color="#D97706" style={{ marginRight: 6 }} />
+              <Text style={styles.planNoteText} numberOfLines={2}>
+                {teamPlanNote}
+              </Text>
             </View>
           )}
 
@@ -568,11 +919,12 @@ export const SportsPickerModal: React.FC<SportsPickerModalProps> = ({
           >
             <Ionicons name="search" size={18} color="#94A3B8" style={{ marginRight: 8 }} />
             <TextInput
-              style={[
-                styles.searchInput,
-                { color: theme.isDark ? '#FFFFFF' : '#0F172A' },
-              ]}
-              placeholder={mode === 'competition' ? 'Rechercher un championnat, pays...' : 'Rechercher une équipe, sigle (ex: RMA)...'}
+              style={[styles.searchInput, { color: theme.isDark ? '#FFFFFF' : '#0F172A' }]}
+              placeholder={
+                mode === 'competition'
+                  ? 'Rechercher un championnat, pays (ex: Cameroun, Angleterre)...'
+                  : 'Rechercher une équipe, sigle (ex: RMA)...'
+              }
               placeholderTextColor="#94A3B8"
               value={searchQuery}
               onChangeText={setSearchQuery}
@@ -586,7 +938,7 @@ export const SportsPickerModal: React.FC<SportsPickerModalProps> = ({
             )}
           </View>
 
-          {/* Onglets de Catégories Rapides */}
+          {/* Onglets de Catégories & Continents */}
           <View style={styles.tabsScrollWrap}>
             <FlatList
               horizontal
@@ -613,14 +965,25 @@ export const SportsPickerModal: React.FC<SportsPickerModalProps> = ({
                       <Ionicons
                         name="game-controller"
                         size={13}
-                        color={isActive ? (theme.colors?.primaryText || '#FFFFFF') : theme.primary}
+                        color={isActive ? theme.colors?.primaryText || '#FFFFFF' : theme.primary}
+                        style={{ marginRight: 4 }}
+                      />
+                    )}
+                    {item === 'Par Pays' && (
+                      <Ionicons
+                        name="flag-outline"
+                        size={13}
+                        color={isActive ? theme.colors?.primaryText || '#FFFFFF' : theme.primary}
                         style={{ marginRight: 4 }}
                       />
                     )}
                     <Text
                       style={[
                         styles.tabBadgeText,
-                        isActive && { color: theme.colors?.primaryText || '#FFFFFF', fontWeight: '800' },
+                        isActive && {
+                          color: theme.colors?.primaryText || '#FFFFFF',
+                          fontWeight: '800',
+                        },
                         !isActive && { color: theme.isDark ? '#CBD5E1' : '#475569' },
                       ]}
                     >
@@ -638,9 +1001,133 @@ export const SportsPickerModal: React.FC<SportsPickerModalProps> = ({
               <View style={styles.loadingContainer}>
                 <ActivityIndicator size="large" color={theme.primary} />
                 <Text style={[styles.loadingText, { color: theme.isDark ? '#CBD5E1' : '#64748B' }]}>
-                  Chargement des championnats mondiaux...
+                  Synchronisation des championnats API-Football V3...
                 </Text>
               </View>
+            ) : activeTab === 'Par Pays' ? (
+              <FlatList
+                data={groupedByCountry}
+                keyExtractor={(g) => g.countryKey}
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="always"
+                contentContainerStyle={styles.listContent}
+                initialNumToRender={20}
+                maxToRenderPerBatch={20}
+                renderItem={({ item: group }) => {
+                  const isExpanded =
+                    expandedCountry === group.countryKey || searchQuery.trim().length > 0;
+                  return (
+                    <View
+                      style={[
+                        styles.countryGroupCard,
+                        {
+                          backgroundColor: theme.isDark ? '#181A20' : '#FFFFFF',
+                          borderColor: theme.isDark ? '#2A2E39' : '#E2E8F0',
+                        },
+                      ]}
+                    >
+                      <TouchableOpacity
+                        style={styles.countryHeaderRow}
+                        activeOpacity={0.75}
+                        onPress={() =>
+                          setExpandedCountry(isExpanded ? null : group.countryKey)
+                        }
+                      >
+                        <View style={styles.countryFlagWrap}>
+                          <CountryFlagIcon
+                            flagUrl={group.flagUrl}
+                            countryName={group.countryDisplay}
+                            countryCode={group.countryCode}
+                            size={22}
+                          />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text
+                            style={[
+                              styles.countryTitle,
+                              { color: theme.isDark ? '#F8FAFC' : '#0F172A' },
+                            ]}
+                          >
+                            {group.countryDisplay}
+                          </Text>
+                          <Text style={styles.countryMeta}>
+                            {group.continent} · {group.leagues.length} compétition
+                            {group.leagues.length > 1 ? 's' : ''}
+                          </Text>
+                        </View>
+                        <Ionicons
+                          name={isExpanded ? 'chevron-up' : 'chevron-down'}
+                          size={18}
+                          color={theme.textSecondary}
+                        />
+                      </TouchableOpacity>
+
+                      {isExpanded && (
+                        <View
+                          style={[
+                            styles.countryLeaguesList,
+                            { borderTopColor: theme.isDark ? '#2A2E39' : '#F1F5F9' },
+                          ]}
+                        >
+                          {group.leagues.map((league) => {
+                            const isSelected =
+                              selectedId === league.id || selectedId === league.name;
+                            return (
+                              <TouchableOpacity
+                                key={league.id}
+                                style={[
+                                  styles.nestedLeagueRow,
+                                  isSelected && {
+                                    backgroundColor: theme.isDark ? '#263042' : '#EFF6FF',
+                                  },
+                                ]}
+                                activeOpacity={0.7}
+                                onPress={() => handleSelectComp(league)}
+                              >
+                                <View style={{ marginRight: 10 }}>
+                                  <LeagueLogo
+                                    leagueName={league.name}
+                                    logoUrl={league.badge || league.logo}
+                                    size={26}
+                                  />
+                                </View>
+                                <View style={{ flex: 1 }}>
+                                  <Text
+                                    style={[
+                                      styles.nestedLeagueName,
+                                      { color: theme.isDark ? '#F8FAFC' : '#0F172A' },
+                                    ]}
+                                    numberOfLines={1}
+                                  >
+                                    {league.name}
+                                  </Text>
+                                  <Text style={styles.nestedLeagueMeta} numberOfLines={1}>
+                                    {league.leagueType === 'Cup' ? 'Coupe' : 'Championnat'}
+                                    {league.isWomen ? ' · Féminin' : ''}
+                                    {league.currentSeason ? ` · ${league.currentSeason}` : ''}
+                                    {league.teamsCount ? ` · ${league.teamsCount} équipes` : ''}
+                                  </Text>
+                                </View>
+                                {isSelected ? (
+                                  <Ionicons name="checkmark-circle" size={18} color={theme.primary} />
+                                ) : (
+                                  <Ionicons name="chevron-forward" size={15} color="#94A3B8" />
+                                )}
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </View>
+                      )}
+                    </View>
+                  );
+                }}
+                ListEmptyComponent={
+                  <View style={styles.emptyWrap}>
+                    <Ionicons name="search-outline" size={36} color="#94A3B8" style={{ marginBottom: 8 }} />
+                    <Text style={styles.emptyText}>Aucun pays ou championnat correspondant.</Text>
+                  </View>
+                }
+              />
             ) : (
               <FlatList
                 data={filteredCompetitions}
@@ -648,11 +1135,13 @@ export const SportsPickerModal: React.FC<SportsPickerModalProps> = ({
                 showsVerticalScrollIndicator={false}
                 keyboardShouldPersistTaps="always"
                 contentContainerStyle={styles.listContent}
+                initialNumToRender={20}
+                maxToRenderPerBatch={25}
                 renderItem={({ item }) => {
                   const isSelected = selectedId === item.id || selectedId === item.name;
-                  const isFifaComp = item.category === 'fifa' || item.name.startsWith('FIFA') || item.name.startsWith('FC ');
-                  const badgeUri = (item as any).badge || item.logo;
-                  const countryFlag = resolveAfricanCountryLogo(item.country);
+                  const isFifaComp =
+                    item.category === 'fifa' || item.name.startsWith('FIFA') || item.name.startsWith('FC ');
+                  const badgeUri = item.badge || item.logo;
                   return (
                     <TouchableOpacity
                       style={[
@@ -665,27 +1154,18 @@ export const SportsPickerModal: React.FC<SportsPickerModalProps> = ({
                             : theme.isDark
                             ? '#181A20'
                             : '#FFFFFF',
-                          borderColor: isSelected ? theme.primary : theme.isDark ? '#2A2E39' : '#E2E8F0',
+                          borderColor: isSelected
+                            ? theme.primary
+                            : theme.isDark
+                            ? '#2A2E39'
+                            : '#E2E8F0',
                         },
                       ]}
                       activeOpacity={0.7}
-                      onPress={() => {
-                        if (onSelectCompetition) onSelectCompetition(item);
-                        // Précharger les clubs en arrière-plan
-                        fetchTeamsByLeague(item.name);
-                        onClose();
-                      }}
+                      onPress={() => handleSelectComp(item)}
                     >
                       <View style={styles.itemLogoWrap}>
-                        {isCrestUri(badgeUri) ? (
-                          <RandomCrestBadge uri={badgeUri} size={34} fallbackName={item.name} />
-                        ) : (
-                          <Image
-                            source={{ uri: badgeUri }}
-                            style={styles.compLogoImage}
-                            resizeMode="contain"
-                          />
-                        )}
+                        <LeagueLogo leagueName={item.name} logoUrl={badgeUri} size={34} />
                         {isFifaComp && (
                           <View style={styles.fifaMiniBadge}>
                             <Ionicons name="game-controller" size={10} color="#FFFFFF" />
@@ -703,7 +1183,12 @@ export const SportsPickerModal: React.FC<SportsPickerModalProps> = ({
                           >
                             {item.name}
                           </Text>
-                          {(item as any).isNew && (
+                          {item.isWomen && (
+                            <View style={styles.womenTagBadge}>
+                              <Text style={styles.womenTagText}>F</Text>
+                            </View>
+                          )}
+                          {item.isNew && (
                             <View style={styles.newTagBadge}>
                               <Text style={styles.newTagText}>NOUVEAU</Text>
                             </View>
@@ -712,20 +1197,25 @@ export const SportsPickerModal: React.FC<SportsPickerModalProps> = ({
                         <View style={styles.itemMetaRow}>
                           {item.country && (
                             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                              {countryFlag ? (
-                                <Image
-                                  source={{ uri: countryFlag }}
-                                  style={{ width: 15, height: 11, borderRadius: 2 }}
-                                  resizeMode="cover"
-                                />
-                              ) : (
-                                <Text style={styles.metaCountryText}>🌍</Text>
-                              )}
+                              <CountryFlagIcon
+                                flagUrl={item.countryFlag}
+                                countryName={item.country}
+                                countryCode={item.countryCode}
+                                size={15}
+                              />
                               <Text style={styles.metaCountryText}>{item.country}</Text>
                             </View>
                           )}
-                          <Text style={styles.metaCountText}>
-                            · {(item as any).matchesCount ? `${(item as any).matchesCount} matchs` : `${item.teams?.length || 0} équipes`}
+                          <Text style={styles.metaCountText} numberOfLines={1}>
+                            {item.matchesCount
+                              ? ` · ${item.matchesCount} matchs`
+                              : item.teamsCount && item.teamsCount > 0
+                              ? ` · ${item.teamsCount} équipes`
+                              : item.teams && item.teams.length > 0
+                              ? ` · ${item.teams.length} équipes`
+                              : item.currentSeason
+                              ? ` · Saison ${item.currentSeason}`
+                              : ''}
                           </Text>
                         </View>
                       </View>
@@ -743,97 +1233,116 @@ export const SportsPickerModal: React.FC<SportsPickerModalProps> = ({
                 }
               />
             )
+          ) : loadingTeams ? (
+            <View style={styles.loadingContainer}>
+              <ActivityIndicator size="large" color={theme.primary} />
+              <Text style={[styles.loadingText, { color: theme.isDark ? '#CBD5E1' : '#64748B' }]}>
+                Chargement des équipes officielles API-Football V3...
+              </Text>
+            </View>
           ) : (
-            loadingTeams ? (
-              <View style={styles.loadingContainer}>
-                <ActivityIndicator size="large" color={theme.primary} />
-                <Text style={[styles.loadingText, { color: theme.isDark ? '#CBD5E1' : '#64748B' }]}>
-                  Chargement des clubs en direct (TheSportsDB)...
-                </Text>
-              </View>
-            ) : (
-              <FlatList
-                data={filteredTeams}
-                keyExtractor={(item) => `${item.comp.id}-${item.team.id}`}
-                showsVerticalScrollIndicator={false}
-                keyboardShouldPersistTaps="always"
-                contentContainerStyle={styles.listContent}
-                renderItem={({ item }) => {
-                  const isSelected = selectedId === item.team.name || selectedId === item.team.id;
-                  const teamBadgeUri = (item.team as any).badge || item.team.logo;
-                  return (
-                    <TouchableOpacity
-                      style={[
-                        styles.listItemCard,
-                        {
-                          backgroundColor: isSelected
-                            ? theme.isDark
-                              ? '#2A2E39'
-                              : '#EFF6FF'
-                            : theme.isDark
-                            ? '#181A20'
-                            : '#FFFFFF',
-                          borderColor: isSelected ? theme.primary : theme.isDark ? '#2A2E39' : '#E2E8F0',
-                        },
-                      ]}
-                      activeOpacity={0.7}
-                      onPress={() => {
-                        if (onSelectTeam) onSelectTeam(item.team, item.comp);
-                        onClose();
-                      }}
-                    >
-                      <View style={styles.itemLogoWrap}>
-                        <TeamLogo
-                          teamName={item.team.name}
-                          logoUrl={teamBadgeUri}
-                          leagueName={item.comp?.name}
-                          size={34}
-                        />
+            <FlatList
+              data={filteredTeams}
+              keyExtractor={(item, idx) =>
+                `${item.comp.id}-${(item.team as EnrichedPickerTeam).apiTeamId || item.team.id}-${idx}`
+              }
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="always"
+              contentContainerStyle={styles.listContent}
+              initialNumToRender={20}
+              maxToRenderPerBatch={25}
+              renderItem={({ item }) => {
+                const isSelected = selectedId === item.team.name || selectedId === item.team.id;
+                const teamBadgeUri = (item.team as any).badge || item.team.logo;
+                const isNationalTeam = Boolean((item.team as EnrichedPickerTeam).national);
+                return (
+                  <TouchableOpacity
+                    style={[
+                      styles.listItemCard,
+                      {
+                        backgroundColor: isSelected
+                          ? theme.isDark
+                            ? '#2A2E39'
+                            : '#EFF6FF'
+                          : theme.isDark
+                          ? '#181A20'
+                          : '#FFFFFF',
+                        borderColor: isSelected
+                          ? theme.primary
+                          : theme.isDark
+                          ? '#2A2E39'
+                          : '#E2E8F0',
+                      },
+                    ]}
+                    activeOpacity={0.7}
+                    onPress={() => {
+                      if (onSelectTeam) onSelectTeam(item.team, item.comp);
+                      onClose();
+                    }}
+                  >
+                    <View style={styles.itemLogoWrap}>
+                      <TeamLogo
+                        teamName={item.team.name}
+                        logoUrl={teamBadgeUri}
+                        leagueName={item.comp?.name}
+                        isNationalTeam={isNationalTeam ? true : undefined}
+                        size={34}
+                      />
+                    </View>
+                    <View style={styles.itemInfoWrap}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                        <Text
+                          style={[
+                            styles.itemTitle,
+                            { color: theme.isDark ? '#F8FAFC' : '#0F172A', flexShrink: 1 },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {item.team.name}
+                        </Text>
+                        {item.team.shortName && (
+                          <View style={styles.shortNameBadge}>
+                            <Text style={styles.shortNameText}>{item.team.shortName}</Text>
+                          </View>
+                        )}
+                        {isNationalTeam && (
+                          <View style={styles.nationalTagBadge}>
+                            <Text style={styles.nationalTagText}>SÉLECTION</Text>
+                          </View>
+                        )}
                       </View>
-                      <View style={styles.itemInfoWrap}>
-                        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                          <Text
-                            style={[
-                              styles.itemTitle,
-                              { color: theme.isDark ? '#F8FAFC' : '#0F172A' },
-                            ]}
-                            numberOfLines={1}
-                          >
-                            {item.team.name}
-                          </Text>
-                          {item.team.shortName && (
-                            <View style={styles.shortNameBadge}>
-                              <Text style={styles.shortNameText}>{item.team.shortName}</Text>
-                            </View>
-                          )}
-                        </View>
-                        <View style={styles.itemMetaRow}>
-                          <Image
-                            source={require('../../assets/icons/ic_football.png')}
-                            style={{ width: 12, height: 12, resizeMode: 'contain', marginRight: 4 }}
+                      <View style={styles.itemMetaRow}>
+                        <View style={{ marginRight: 5 }}>
+                          <LeagueLogo
+                            leagueName={item.comp.name}
+                            logoUrl={(item.comp as any).badge || item.comp.logo}
+                            size={14}
                           />
-                          <Text style={styles.compSubName} numberOfLines={1}>
-                            {item.comp.name}
-                          </Text>
-                          {item.team.country && (
-                            <Text style={styles.metaCountryText}> · {item.team.country}</Text>
-                          )}
                         </View>
+                        <Text style={styles.compSubName} numberOfLines={1}>
+                          {item.comp.name}
+                        </Text>
+                        {item.team.country && (
+                          <Text style={styles.metaCountryText} numberOfLines={1}>
+                            {' '}
+                            · {getFrenchCountryName(item.team.country)}
+                          </Text>
+                        )}
                       </View>
-                      {isSelected && (
-                        <Ionicons name="checkmark-circle" size={22} color={theme.primary} />
-                      )}
-                    </TouchableOpacity>
-                  );
-                }}
-                ListEmptyComponent={
-                  <View style={styles.emptyWrap}>
-                    <Ionicons name="search-outline" size={36} color="#94A3B8" style={{ marginBottom: 8 }} />
-                    <Text style={styles.emptyText}>Aucune équipe trouvée.</Text>
-                  </View>
-                }
-              />
-            )
+                    </View>
+                    {isSelected && (
+                      <Ionicons name="checkmark-circle" size={22} color={theme.primary} />
+                    )}
+                  </TouchableOpacity>
+                );
+              }}
+              ListEmptyComponent={
+                <View style={styles.emptyWrap}>
+                  <Ionicons name="search-outline" size={36} color="#94A3B8" style={{ marginBottom: 8 }} />
+                  <Text style={styles.emptyText}>Aucune équipe trouvée pour cette sélection.</Text>
+                </View>
+              }
+            />
           )}
         </View>
       </View>
@@ -896,7 +1405,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 8,
-    marginBottom: 10,
+    marginBottom: 8,
   },
   constraintText: {
     fontSize: 12,
@@ -911,6 +1420,45 @@ const styles = StyleSheet.create({
   toggleConstraintText: {
     fontSize: 11,
     fontWeight: '700',
+  },
+  seasonBarWrap: {
+    marginBottom: 8,
+  },
+  seasonBarContent: {
+    paddingHorizontal: 18,
+    alignItems: 'center',
+    gap: 6,
+  },
+  seasonLabel: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    marginRight: 2,
+  },
+  seasonChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 6,
+    borderWidth: 1,
+  },
+  seasonChipText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  planNoteWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: 18,
+    marginBottom: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: 'rgba(245, 158, 11, 0.12)',
+  },
+  planNoteText: {
+    flex: 1,
+    fontSize: 11,
+    color: '#B45309',
+    fontWeight: '600',
   },
   searchBarWrap: {
     flexDirection: 'row',
@@ -936,6 +1484,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   tabBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 8,
@@ -960,6 +1510,52 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingBottom: 24,
     gap: 8,
+  },
+  countryGroupCard: {
+    borderRadius: 12,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  countryHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+  },
+  countryFlagWrap: {
+    width: 30,
+    height: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 10,
+  },
+  countryTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  countryMeta: {
+    fontSize: 11.5,
+    color: '#64748B',
+    marginTop: 1,
+  },
+  countryLeaguesList: {
+    borderTopWidth: 1,
+    paddingVertical: 4,
+  },
+  nestedLeagueRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  nestedLeagueName: {
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
+  nestedLeagueMeta: {
+    fontSize: 11,
+    color: '#64748B',
+    marginTop: 1,
   },
   listItemCard: {
     flexDirection: 'row',
@@ -990,14 +1586,6 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: '#FFFFFF',
   },
-  compLogoImage: {
-    width: 32,
-    height: 32,
-  },
-  teamLogoImage: {
-    width: 32,
-    height: 32,
-  },
   itemInfoWrap: {
     flex: 1,
   },
@@ -1018,6 +1606,29 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: Colors.primary,
   },
+  nationalTagBadge: {
+    backgroundColor: 'rgba(16, 185, 129, 0.14)',
+    paddingHorizontal: 5,
+    paddingVertical: 1.5,
+    borderRadius: 4,
+    marginLeft: 6,
+  },
+  nationalTagText: {
+    fontSize: 9,
+    fontWeight: '800',
+    color: '#059669',
+  },
+  womenTagBadge: {
+    backgroundColor: 'rgba(236, 72, 153, 0.14)',
+    paddingHorizontal: 5,
+    paddingVertical: 1.5,
+    borderRadius: 4,
+  },
+  womenTagText: {
+    fontSize: 9.5,
+    fontWeight: '800',
+    color: '#DB2777',
+  },
   itemMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1027,6 +1638,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#64748B',
     fontWeight: '500',
+    flexShrink: 1,
   },
   metaCountryText: {
     fontSize: 12,
@@ -1035,6 +1647,7 @@ const styles = StyleSheet.create({
   metaCountText: {
     fontSize: 12,
     color: '#94A3B8',
+    flexShrink: 1,
   },
   emptyWrap: {
     alignItems: 'center',

@@ -1,8 +1,8 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { View, Image, Text, StyleSheet } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 import { useThemeStore } from '../../stores/themeStore';
 import { resolveCompetitionLogo } from '../../data/sportsCatalog';
+import { footballLogoRegistry } from '../../services/footballLogoRegistry';
 import { RandomCrestBadge, isCrestUri } from './RandomCrestBadge';
 
 interface LeagueLogoProps {
@@ -11,33 +11,70 @@ interface LeagueLogoProps {
   size?: number; // Défaut : 28px
 }
 
+function isOfficialHttpUrl(url?: string | null): url is string {
+  if (!url || typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  return (
+    (trimmed.startsWith('https://') || trimmed.startsWith('http://')) &&
+    !trimmed.includes('ui-avatars.com')
+  );
+}
+
 export const LeagueLogo: React.FC<LeagueLogoProps> = ({
   leagueName,
   logoUrl,
   size = 28,
 }) => {
   const { currentTheme } = useThemeStore();
-  const [hasError, setHasError] = useState(false);
+  const [failedStage, setFailedStage] = useState(0);
 
-  // Détermination du logo effectif (fourni ou résolu via le catalogue API-Football)
-  const activeLogo = useMemo(() => {
-    if (logoUrl && !hasError) return logoUrl;
-    if (!hasError) {
-      const resolved = resolveCompetitionLogo(leagueName);
-      if (resolved) return resolved;
+  useEffect(() => {
+    setFailedStage(0);
+  }, [logoUrl, leagueName]);
+
+  // Chaîne ordonnée : logo officiel API-Football passé en prop -> registre API-Football -> catalogue local -> blason crest
+  const candidateLogos = useMemo(() => {
+    const list: string[] = [];
+    const pushIfValid = (uri?: string | null) => {
+      if (!uri || typeof uri !== 'string') return;
+      const trimmed = uri.trim();
+      if (!trimmed || trimmed.includes('ui-avatars.com')) return;
+      if (!isCrestUri(trimmed) && footballLogoRegistry.isUrlFailed(trimmed)) return;
+      if (!list.includes(trimmed)) {
+        list.push(trimmed);
+      }
+    };
+
+    if (isOfficialHttpUrl(logoUrl)) {
+      pushIfValid(logoUrl);
     }
-    return null;
-  }, [logoUrl, leagueName, hasError]);
+    pushIfValid(footballLogoRegistry.resolveOfficialLeagueLogo(leagueName));
+    pushIfValid(resolveCompetitionLogo(leagueName));
+    if (logoUrl && isCrestUri(logoUrl)) {
+      pushIfValid(logoUrl);
+    }
 
-  // Initiales courtes pour le championnat
+    return list;
+  }, [logoUrl, leagueName]);
+
+  const activeLogo = failedStage < candidateLogos.length ? candidateLogos[failedStage] : null;
+
+  const handleImageError = () => {
+    if (activeLogo && !isCrestUri(activeLogo)) {
+      footballLogoRegistry.markUrlFailed(activeLogo);
+    }
+    setFailedStage((prev) => prev + 1);
+  };
+
+  // Initiales courtes pour le remplacement visuel uniquement si aucun logo n'est disponible
   const getInitials = (name: string) => {
     if (!name) return 'LG';
-    const clean = name.replace(/(FIFA|UEFA|CAF|CONCACAF|CONMEBOL)\s*[\.\-·:]\s*/gi, '').trim();
-    const parts = clean.split(' ');
+    const clean = name.replace(/(FIFA|UEFA|CAF|CONCACAF|CONMEBOL|AFC|OFC)\s*[\.\-·:]\s*/gi, '').trim();
+    const parts = clean.split(/\s+/).filter(Boolean);
     if (parts.length >= 2) {
       return (parts[0][0] + parts[1][0]).toUpperCase();
     }
-    return clean.slice(0, 2).toUpperCase();
+    return (clean || name).slice(0, 2).toUpperCase();
   };
 
   const isDark = currentTheme?.name === 'melbet' || currentTheme?.isDark;
@@ -67,7 +104,7 @@ export const LeagueLogo: React.FC<LeagueLogoProps> = ({
               borderRadius: (size - 2) / 2,
             }}
             resizeMode="contain"
-            onError={() => setHasError(true)}
+            onError={handleImageError}
           />
         )
       ) : (

@@ -39,6 +39,7 @@ import {
 } from '../data/sportsCatalog';
 import { resolveAfricanCountryLogo } from '../data/africanCountries';
 import { TeamLogo } from '../components/common/TeamLogo';
+import { LeagueLogo } from '../components/common/LeagueLogo';
 import {
   RandomCrestBadge,
   isCrestUri,
@@ -46,7 +47,8 @@ import {
 } from '../components/common/RandomCrestBadge';
 import { HalfDigitInput } from '../components/common/HalfDigitInput';
 import { ScoreNumericKeypad } from '../components/common/ScoreNumericKeypad';
-import { fetchTeamsByLeague, SportsTeam } from '../services/sportsApi';
+import apiFootballService from '../services/apiFootballService';
+import { footballLogoRegistry } from '../services/footballLogoRegistry';
 import { LiveMatchPickerModal } from '../components/modals/LiveMatchPickerModal';
 import { FIFA_LEAGUES_LIST, getFifaLeagueLogo, FIFA_DEFAULT_TEAMS } from '../constants/fifaLeagues';
 import { formatBetDate, combineDateAndTime } from '../utils/dateFormatter';
@@ -165,7 +167,7 @@ const AFRICA_AND_REGIONS_LEAGUES = [
     id: 'mtn-elite-1-cameroun',
     name: 'MTN Elite 1 Cameroun',
     country: 'Cameroun',
-    logo: 'https://media.api-sports.io/football/leagues/210.png',
+    logo: '',
   },
   {
     id: 'npfl-nigeria',
@@ -217,9 +219,11 @@ const EXACT_SCORE_GROUPS: Array<{ key: '1' | 'X' | '2'; color: string; bg: strin
 
 interface TeamItem {
   id: string;
+  apiTeamId?: number;
   name: string;
   logo?: string;
   shortName?: string;
+  national?: boolean;
 }
 
 export default function StudioCreationScreen({ navigation }: any) {
@@ -366,35 +370,70 @@ export default function StudioCreationScreen({ navigation }: any) {
   const [enableCashout, setEnableCashout] = useState(true);
   const [customCashoutAmount, setCustomCashoutAmount] = useState<string>('');
 
-  // Charger les équipes dès que la ligue sélectionnée change
+  // Hydrater le cache local des logos et championnats API-Football au montage (0 appel réseau)
   useEffect(() => {
-    if (selectedLeague) {
-      setLoadingTeams(true);
-      fetchTeamsByLeague(selectedLeague)
-        .then((teams) => {
-          if (teams && teams.length > 0) {
-            setDynamicLeagueTeams(
-              teams.map((t) => ({
-                id: t.id,
-                name: t.name,
-                logo: t.badge || t.logo,
-                shortName: t.shortName,
-              }))
-            );
-          } else {
-            setDynamicLeagueTeams([]);
-          }
-        })
-        .catch(() => {
-          setDynamicLeagueTeams([]);
-        })
-        .finally(() => {
-          setLoadingTeams(false);
-        });
-    } else {
+    apiFootballService.hydrateCache().catch(() => {});
+  }, []);
+
+  // Charger les équipes officielles API-Football V3 dès que la ligue sélectionnée change
+  useEffect(() => {
+    if (!selectedLeague && !selectedLeagueId) {
       setDynamicLeagueTeams([]);
+      return;
     }
-  }, [selectedLeague]);
+
+    const upperName = (selectedLeague || '').toUpperCase();
+    const idLow = (selectedLeagueId || '').toLowerCase();
+    const isFifaOrCustom =
+      leagueCategory === 'fifa' ||
+      idLow.startsWith('custo-') ||
+      upperName.includes('FIFA') ||
+      upperName.includes('FC ') ||
+      idLow.includes('fc2');
+
+    if (isFifaOrCustom) {
+      setDynamicLeagueTeams([]);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingTeams(true);
+
+    const apiLeagueTarget =
+      footballLogoRegistry.resolveApiLeagueId(selectedLeagueId, selectedLeague, selectedLeagueCountry) ??
+      selectedLeagueId ??
+      selectedLeague;
+
+    apiFootballService
+      .getTeamsDetailed(apiLeagueTarget, { countryHint: selectedLeagueCountry || undefined })
+      .then((res) => {
+        if (cancelled) return;
+        if (res.teams && res.teams.length > 0) {
+          setDynamicLeagueTeams(
+            res.teams.map((t) => ({
+              id: `team-${t.team.id}`,
+              apiTeamId: t.team.id,
+              name: t.team.name,
+              logo: t.team.logo || undefined,
+              shortName: t.team.code || undefined,
+              national: Boolean(t.team.national),
+            }))
+          );
+        } else {
+          setDynamicLeagueTeams([]);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setDynamicLeagueTeams([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingTeams(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedLeague, selectedLeagueId, selectedLeagueCountry, leagueCategory]);
 
   // Regroupe les équipes structurées pour le championnat actif
   const availableLeagueTeams = useMemo(() => {
@@ -462,7 +501,19 @@ export default function StudioCreationScreen({ navigation }: any) {
       }
     }
 
-    // 3. Équipes du catalogue local
+    // 3. Équipes officielles API-Football V3 (prioritaires, pagination complète, logos officiels)
+    const seenApiIds = new Set<number>();
+    for (const dt of dynamicLeagueTeams) {
+      if (dt.apiTeamId && seenApiIds.has(dt.apiTeamId)) continue;
+      const dedupNameKey = `${dt.name.toLowerCase()}::${dt.national ? 1 : 0}`;
+      if (!seen.has(dedupNameKey)) {
+        seen.add(dedupNameKey);
+        if (dt.apiTeamId) seenApiIds.add(dt.apiTeamId);
+        results.push(dt);
+      }
+    }
+
+    // 4. Complément du catalogue local (uniquement si absent des données API-Football)
     const cleanLeagueLower = (selectedLeague || '').trim().toLowerCase();
     const cleanIdLower = (selectedLeagueId || '').trim().toLowerCase();
     const isLaLigaSelected =
@@ -489,25 +540,19 @@ export default function StudioCreationScreen({ navigation }: any) {
       getCompetitionById(selectedLeagueId) ||
       getCompetitionById(selectedLeague);
 
-    if (catalogComp && catalogComp.teams) {
+    if (catalogComp && catalogComp.teams && dynamicLeagueTeams.length === 0) {
       for (const t of catalogComp.teams) {
-        if (!seen.has(t.name.toLowerCase())) {
-          seen.add(t.name.toLowerCase());
+        const dedupNameKey = `${t.name.toLowerCase()}::${catalogComp.category === 'national' ? 1 : 0}`;
+        if (!seen.has(dedupNameKey)) {
+          seen.add(dedupNameKey);
           results.push({
             id: t.id,
             name: t.name,
             shortName: t.shortName,
             logo: t.logo,
+            national: catalogComp.category === 'national',
           });
         }
-      }
-    }
-
-    // 4. Équipes de l'API dynamique TheSportsDB / API-Football
-    for (const dt of dynamicLeagueTeams) {
-      if (!seen.has(dt.name.toLowerCase())) {
-        seen.add(dt.name.toLowerCase());
-        results.push(dt);
       }
     }
 
@@ -827,7 +872,13 @@ export default function StudioCreationScreen({ navigation }: any) {
   const handleSelectLeague = (item: { id: string; name: string; logo?: string; country?: string }) => {
     setSelectedLeague(item.name);
     setSelectedLeagueId(item.id);
-    setSelectedLeagueLogo(item.logo || resolveCompetitionLogo(item.name) || '');
+    setSelectedLeagueLogo(
+      item.logo ||
+        footballLogoRegistry.resolveOfficialLeagueLogo(item.id) ||
+        footballLogoRegistry.resolveOfficialLeagueLogo(item.name) ||
+        resolveCompetitionLogo(item.name) ||
+        ''
+    );
     if (item.country) setSelectedLeagueCountry(item.country);
     const upper = (item.name || '').toUpperCase();
     const idLower = (item.id || '').toLowerCase();
@@ -846,9 +897,10 @@ export default function StudioCreationScreen({ navigation }: any) {
   const handleAssignTeam = (team: TeamItem) => {
     const logo =
       team.logo ||
+      footballLogoRegistry.resolveOfficialTeamLogo(team.apiTeamId ?? team.name, team.national) ||
       resolveTeamLogo(team.name) ||
       resolveAfricanCountryLogo(team.name) ||
-      makeAvatarLogo(team.name);
+      '';
     if (activeSlot === 'home') {
       setHomeTeam(team.name);
       setHomeTeamLogo(logo);
@@ -1471,7 +1523,9 @@ export default function StudioCreationScreen({ navigation }: any) {
                       activeOpacity={0.75}
                       onPress={() => handleSelectLeague(l)}
                     >
-                      <Image source={{ uri: l.logo }} style={styles.leagueChipLogo} resizeMode="contain" />
+                      <View style={{ marginRight: 2 }}>
+                        <LeagueLogo leagueName={l.name} logoUrl={l.logo} size={22} />
+                      </View>
                       <View>
                         <Text style={[styles.leagueChipName, isSelected && styles.leagueChipNameActive]}>
                           {l.name}
@@ -1526,7 +1580,9 @@ export default function StudioCreationScreen({ navigation }: any) {
                       activeOpacity={0.75}
                       onPress={() => handleSelectLeague(l)}
                     >
-                      <Image source={{ uri: l.logo }} style={styles.leagueChipLogo} resizeMode="contain" />
+                      <View style={{ marginRight: 2 }}>
+                        <LeagueLogo leagueName={l.name} logoUrl={l.logo} size={22} />
+                      </View>
                       <View>
                         <Text style={[styles.leagueChipName, isSelected && styles.leagueChipNameActive]}>
                           {l.name}
@@ -1600,17 +1656,9 @@ export default function StudioCreationScreen({ navigation }: any) {
           {/* Carte Visuelle du Championnat Sélectionné */}
           <View style={styles.activeLeagueCard}>
             {selectedLeague ? (
-              isCrestUri(selectedLeagueLogo) ? (
-                <View style={[styles.activeLeagueLogo, { alignItems: 'center', justifyContent: 'center' }]}>
-                  <RandomCrestBadge uri={selectedLeagueLogo} size={34} fallbackName={selectedLeague} />
-                </View>
-              ) : (
-                <Image
-                  source={{ uri: selectedLeagueLogo || makeAvatarLogo(selectedLeague) }}
-                  style={styles.activeLeagueLogo}
-                  resizeMode="contain"
-                />
-              )
+              <View style={[styles.activeLeagueLogo, { alignItems: 'center', justifyContent: 'center' }]}>
+                <LeagueLogo leagueName={selectedLeague} logoUrl={selectedLeagueLogo} size={34} />
+              </View>
             ) : (
               <View style={[styles.activeLeagueLogo, { alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF' }]}>
                 <Ionicons name="trophy-outline" size={20} color="#0284C7" />
@@ -1692,6 +1740,7 @@ export default function StudioCreationScreen({ navigation }: any) {
                       teamName={team.name}
                       logoUrl={team.logo}
                       leagueName={selectedLeague}
+                      isNationalTeam={team.national ? true : undefined}
                       size={24}
                     />
                     <Text
@@ -2427,14 +2476,27 @@ export default function StudioCreationScreen({ navigation }: any) {
         }
         onSelectCompetition={(comp) => {
           setSelectedLeague(comp.name);
-          const logo = (comp as any).badge || comp.logo || resolveCompetitionLogo(comp.name) || '';
+          const logo =
+            (comp as any).badge ||
+            comp.logo ||
+            footballLogoRegistry.resolveOfficialLeagueLogo(comp.id) ||
+            footballLogoRegistry.resolveOfficialLeagueLogo(comp.name) ||
+            resolveCompetitionLogo(comp.name) ||
+            '';
           setSelectedLeagueLogo(logo);
           setSelectedLeagueId(comp.id);
           if ((comp as any).country) setSelectedLeagueCountry((comp as any).country);
-          fetchTeamsByLeague(comp.name);
         }}
         onSelectTeam={(team, comp) => {
-          const teamLogo = (team as any).badge || team.logo || resolveTeamLogo(team.name) || '';
+          const teamLogo =
+            (team as any).badge ||
+            team.logo ||
+            footballLogoRegistry.resolveOfficialTeamLogo(
+              (team as any).apiTeamId ?? team.name,
+              (team as any).national
+            ) ||
+            resolveTeamLogo(team.name) ||
+            '';
           if (pickingTarget === 'home') {
             setHomeTeam(team.name);
             setHomeTeamLogo(teamLogo);
@@ -2446,9 +2508,16 @@ export default function StudioCreationScreen({ navigation }: any) {
 
           if (comp) {
             setSelectedLeague(comp.name);
-            const compLogo = (comp as any).badge || comp.logo || resolveCompetitionLogo(comp.name) || '';
+            const compLogo =
+              (comp as any).badge ||
+              comp.logo ||
+              footballLogoRegistry.resolveOfficialLeagueLogo(comp.id) ||
+              footballLogoRegistry.resolveOfficialLeagueLogo(comp.name) ||
+              resolveCompetitionLogo(comp.name) ||
+              '';
             setSelectedLeagueLogo(compLogo);
             setSelectedLeagueId(comp.id);
+            if ((comp as any).country) setSelectedLeagueCountry((comp as any).country);
           }
         }}
         onClose={() => setPickerModalVisible(false)}

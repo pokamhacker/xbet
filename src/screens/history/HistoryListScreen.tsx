@@ -18,8 +18,9 @@ import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useBetStore } from '../../store/useBetStore';
+import { useBetStore, isLegacyDefaultCoupon } from '../../store/useBetStore';
 import { useCouponStore } from '../../store/couponStore';
+import { useAuthStore } from '../../store/authStore';
 import { useThemeStore } from '../../stores/themeStore';
 import { BetSlip } from '../../types/bet';
 import { getEventLiveProgress } from '../../utils/dateFormatter';
@@ -707,6 +708,7 @@ export default function HistoryListScreen() {
   const { contentContainerStyle, modalSheetStyle } = useResponsive();
   const { coupons, balance, deposit, validateCouponWithResult, deleteCoupon, deleteCoupons } =
     useBetStore();
+  const currentUser = useAuthStore((s) => s.currentUser);
   const { currentTheme, brandChoice } = useThemeStore();
   const isDark = Boolean(currentTheme?.isDark);
   const headerBg = getHeaderBgColor(currentTheme);
@@ -743,16 +745,24 @@ export default function HistoryListScreen() {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
   // Solde principal formaté (ex: 6 277 309.67 ₣)
-  const balanceValue = typeof balance === 'number' && balance > 0 ? balance : 9939472.1;
+  const balanceValue =
+    typeof balance === 'number' && Number.isFinite(balance) && balance >= 0 ? balance : 0;
   const balanceRounded = Math.round(balanceValue * 100) / 100;
   const [balIntRaw, balDecRaw] = balanceRounded.toFixed(2).split('.');
   const balanceInteger = balIntRaw.replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
   const balanceDecTrimmed = balDecRaw === '00' ? '' : `.${balDecRaw.replace(/0+$/, '')}`;
   const formattedFullBalance = `${balanceInteger}${balanceDecTrimmed} ₣`;
 
-  // Coupons filtrés
+  // Coupons filtrés (aucun pari par défaut ; uniquement les paris de l'utilisateur connecté)
   const displayCoupons = useMemo(() => {
-    let list = coupons || [];
+    let list = (coupons || []).filter((c) => {
+      if (isLegacyDefaultCoupon(c)) return false;
+      if (!currentUser?.id) return true;
+      return (
+        c.userId === currentUser.id ||
+        ((!c.userId || c.userId === 'local-user') && Boolean(c.isUserCreated))
+      );
+    });
     if (filterType === 'accepted') {
       list = list.filter((c) => c.status === 'Accepté');
     } else if (filterType === 'paid') {
@@ -761,15 +771,14 @@ export default function HistoryListScreen() {
       list = list.filter((c) => c.status === 'Perdu');
     }
     return list;
-  }, [coupons, filterType]);
+  }, [coupons, currentUser?.id, filterType]);
 
   // Statistiques pour la période
   const periodStats = useMemo(() => {
     const totalBets = displayCoupons.length;
     const totalAmount = displayCoupons.reduce((sum, c) => sum + (Number(c.stake) || 0), 0);
-    const displayAmount = totalAmount > 0 ? totalAmount : 33450440;
-    const displayCount = totalBets > 0 ? totalBets : 151;
-    return `Paris: ${displayCount} · ${displayAmount.toLocaleString('fr-FR')} ₣`;
+    const roundedAmount = Math.round(totalAmount * 100) / 100;
+    return `Paris: ${totalBets} · ${roundedAmount.toLocaleString('fr-FR')} ₣`;
   }, [displayCoupons]);
 
   // Suivi du scroll pour afficher le mini-solde dans le header fixe une fois le bloc supérieur défilé
@@ -1635,6 +1644,42 @@ export default function HistoryListScreen() {
               </View>
             )
           ) : undefined
+        }
+        ListEmptyComponent={
+          <View style={styles.emptyHistoryContainer}>
+            <View
+              style={[
+                styles.emptyHistoryIconCircle,
+                {
+                  backgroundColor: isDark
+                    ? 'rgba(255, 255, 255, 0.06)'
+                    : 'rgba(87, 112, 137, 0.09)',
+                },
+              ]}
+            >
+              <Ionicons
+                name="receipt-outline"
+                size={34}
+                color={currentTheme.textSecondary || '#6E849B'}
+              />
+            </View>
+            <Text
+              style={[
+                styles.emptyHistoryTitle,
+                { color: currentTheme.textPrimary },
+              ]}
+            >
+              Aucun pari pour la période sélectionnée
+            </Text>
+            <Text
+              style={[
+                styles.emptyHistorySubtitle,
+                { color: currentTheme.textSecondary },
+              ]}
+            >
+              Vos paris placés apparaîtront ici
+            </Text>
+          </View>
         }
         onScroll={Animated.event(
           [{ nativeEvent: { contentOffset: { y: scrollY } } }],
@@ -2823,5 +2868,30 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 13,
     fontWeight: '700',
+  },
+  emptyHistoryContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 56,
+    paddingHorizontal: 24,
+  },
+  emptyHistoryIconCircle: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14,
+  },
+  emptyHistoryTitle: {
+    fontSize: 15.5,
+    fontWeight: '600',
+    textAlign: 'center',
+    marginBottom: 6,
+  },
+  emptyHistorySubtitle: {
+    fontSize: 13,
+    fontWeight: '400',
+    textAlign: 'center',
   },
 });

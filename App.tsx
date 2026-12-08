@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { Platform, StatusBar, Text, TouchableOpacity, View } from 'react-native';
+import { Image, Platform, StatusBar, Text, TouchableOpacity, View } from 'react-native';
 import {
   SafeAreaInsetsContext,
   SafeAreaProvider,
@@ -15,6 +15,8 @@ import {
 } from '@expo/vector-icons';
 import AppNavigator from './src/navigation/AppNavigator';
 import { setupCleanLogging } from './src/utils/logger';
+import { apiFootballService } from './src/services/apiFootballService';
+import { footballLogoRegistry } from './src/services/footballLogoRegistry';
 import { useThemeStore } from './src/store/themeStore';
 import {
   getHeaderBgColor,
@@ -295,6 +297,21 @@ export default function App() {
             left: 0 !important;
             right: 0 !important;
           }
+          #ios-statusbar-top-guard {
+            position: fixed !important;
+            top: 0 !important;
+            left: 0 !important;
+            right: 0 !important;
+            width: 100% !important;
+            height: env(safe-area-inset-top, 0px) !important;
+            background-color: var(--app-top-safe-bg, #1B2430) !important;
+            z-index: 2147483647 !important;
+            pointer-events: none !important;
+            opacity: 1 !important;
+            -webkit-backdrop-filter: none !important;
+            backdrop-filter: none !important;
+            filter: none !important;
+          }
           input, textarea {
             -webkit-user-select: text !important;
             user-select: text !important;
@@ -394,6 +411,14 @@ export default function App() {
         };
       }
     }
+  }, []);
+
+  // Hydratation silencieuse du cache local API-Football (logos officiels & championnats, 0 appel réseau)
+  useEffect(() => {
+    if (typeof Image?.prefetch === 'function') {
+      footballLogoRegistry.setPrefetchHandler((url) => Image.prefetch(url));
+    }
+    apiFootballService.hydrateCache().catch(() => {});
   }, []);
 
   return (

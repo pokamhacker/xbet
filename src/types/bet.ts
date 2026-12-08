@@ -90,6 +90,7 @@ export interface BetSlip {
   roundCode?: string;
   pokerResult?: PokerRoundResult;
   mkResult?: MKRoundResult;
+  isUserCreated?: boolean;
 }
 
 export interface CustomLeague {

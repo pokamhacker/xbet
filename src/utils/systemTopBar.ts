@@ -115,6 +115,28 @@ export function syncWebTopSafeArea(
 
   if (document.body) {
     document.body.style.backgroundColor = normalizedColor;
+    // Maintenir une ancre DOM physique opaque collée à top: 0 (hauteur safe-area-inset-top)
+    // afin d'empêcher le moteur WebKit iOS 26 d'appliquer son flou progressif Liquid Glass sur les headers.
+    let guardEl = document.getElementById('ios-statusbar-top-guard');
+    if (!guardEl) {
+      guardEl = document.createElement('div');
+      guardEl.id = 'ios-statusbar-top-guard';
+      guardEl.setAttribute('aria-hidden', 'true');
+      guardEl.style.position = 'fixed';
+      guardEl.style.top = '0';
+      guardEl.style.left = '0';
+      guardEl.style.right = '0';
+      guardEl.style.width = '100%';
+      guardEl.style.height = 'env(safe-area-inset-top, 0px)';
+      guardEl.style.zIndex = '2147483647';
+      guardEl.style.pointerEvents = 'none';
+      guardEl.style.opacity = '1';
+      (guardEl.style as any).webkitBackdropFilter = 'none';
+      guardEl.style.backdropFilter = 'none';
+      guardEl.style.filter = 'none';
+      document.body.insertBefore(guardEl, document.body.firstChild);
+    }
+    guardEl.style.backgroundColor = normalizedColor;
   }
   const rootEl = document.getElementById('root');
   if (rootEl) {
@@ -144,8 +166,8 @@ export function syncWebTopSafeArea(
       statusBarMeta.setAttribute('name', 'apple-mobile-web-app-status-bar-style');
       head.appendChild(statusBarMeta);
     }
-    if (statusBarMeta.getAttribute('content') !== 'black-translucent') {
-      statusBarMeta.setAttribute('content', 'black-translucent');
+    if (statusBarMeta.getAttribute('content') !== 'default') {
+      statusBarMeta.setAttribute('content', 'default');
     }
   }
 }
@@ -267,10 +289,10 @@ export function syncIOSStandaloneViewportHeight(): boolean {
  */
 export function getTopSafeInset(insetsTop?: number): number {
   if (typeof insetsTop === 'number' && insetsTop > 0) {
-    return insetsTop;
+    return Math.ceil(insetsTop);
   }
   if (Platform.OS === 'android') {
-    return StatusBar.currentHeight || 0;
+    return Math.ceil(StatusBar.currentHeight || 0);
   }
   return 0;
 }
@@ -281,10 +303,10 @@ export function getTopSafeInset(insetsTop?: number): number {
  */
 export function getHeaderMatchSafePad(insetsTop?: number): number {
   if (typeof insetsTop === 'number' && insetsTop > 0) {
-    return insetsTop;
+    return Math.ceil(insetsTop);
   }
   if (Platform.OS === 'android') {
-    return StatusBar.currentHeight || 28;
+    return Math.ceil(StatusBar.currentHeight || 28);
   }
   return 16;
 }

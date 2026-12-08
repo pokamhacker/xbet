@@ -1,4 +1,5 @@
 import { getSqliteDb } from '../database/sqlite';
+import { isLegacyDefaultCoupon } from '../constants/legacyDefaultCoupons';
 
 function safeIsoDate(input: any, fallbackToNow = false): string | null {
   if (!input) return fallbackToNow ? new Date().toISOString() : null;
@@ -206,9 +207,11 @@ class BetDatabaseService {
    */
   async getBetsByUserId(userId: string): Promise<FormattedBet[]> {
     const db = getSqliteDb();
-    const betsRows = db
-      .prepare('SELECT * FROM bets WHERE user_id = ? ORDER BY created_at DESC')
-      .all(String(userId)) as any[];
+    const betsRows = (
+      db
+        .prepare('SELECT * FROM bets WHERE user_id = ? ORDER BY created_at DESC')
+        .all(String(userId)) as any[]
+    ).filter((b) => !isLegacyDefaultCoupon(b));
 
     if (!betsRows || betsRows.length === 0) {
       return [];
@@ -363,6 +366,7 @@ class BetDatabaseService {
    */
   async syncUserBets(userId: string, incomingBets: BetInput[]): Promise<FormattedBet[]> {
     for (const b of incomingBets) {
+      if (isLegacyDefaultCoupon(b)) continue;
       await this.createBet({ ...b, user_id: userId });
     }
     return this.getBetsByUserId(userId);

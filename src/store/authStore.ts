@@ -37,6 +37,7 @@ interface AuthState {
   localDeviceId: string;
   isInitialized: boolean;
   sessionAlertMessage: string | null;
+  lastServerBalance: number | null;
 
   // Mode Test / Simulation Admin
   adminOriginalSession: UserAccount | null;
@@ -55,6 +56,7 @@ interface AuthState {
   checkDeviceSession: () => { valid: boolean; reason?: 'blocked' | 'device_mismatch' | 'deleted' };
   verifyRemoteSession: () => Promise<void>;
   syncBalanceFromBetStore: (newBalance: number) => void;
+  applyRemoteBalance: (serverBalance: number) => void;
 
   // Permissions & Features
   hasAccessToFeature: (featureKey: string) => boolean;
@@ -150,6 +152,15 @@ async function executeAdminRequest<T = any>(
 
 const DEVICE_STORAGE_KEY = 'xbet_local_device_unique_id';
 let isVerifyingRemoteSession = false;
+let isApplyingRemoteBalance = false;
+let balanceSyncInFlight = 0;
+let balanceSyncTimer: ReturnType<typeof setTimeout> | null = null;
+
+function roundBalanceAmount(val: number): number {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return 0;
+  return Math.max(0, Math.round(num * 100) / 100);
+}
 
 export const useAuthStore = create<AuthState>()(
   persist(
@@ -160,6 +171,7 @@ export const useAuthStore = create<AuthState>()(
       localDeviceId: '',
       isInitialized: false,
       sessionAlertMessage: null,
+      lastServerBalance: null,
       adminOriginalSession: null,
       isSimulatingUser: false,
 
@@ -283,7 +295,15 @@ export const useAuthStore = create<AuthState>()(
             if (check.valid && updatedCurrentUser.role === 'USER') {
               const freshAcc = accountsUpdated.find((a) => a.id === updatedCurrentUser.id);
               if (freshAcc) {
-                useBetStore.getState().setBalance(freshAcc.balance);
+                isApplyingRemoteBalance = true;
+                try {
+                  useBetStore.getState().setBalance(freshAcc.balance);
+                } finally {
+                  isApplyingRemoteBalance = false;
+                }
+                if (get().lastServerBalance === null) {
+                  set({ lastServerBalance: roundBalanceAmount(freshAcc.balance) });
+                }
                 useBetStore.getState().syncUserBets(freshAcc.id);
               }
             }
@@ -427,7 +447,12 @@ export const useAuthStore = create<AuthState>()(
           );
           if (freshUser) {
             updatedCurrentUser = freshUser;
-            useBetStore.getState().setBalance(freshUser.balance);
+            isApplyingRemoteBalance = true;
+            try {
+              useBetStore.getState().setBalance(freshUser.balance);
+            } finally {
+              isApplyingRemoteBalance = false;
+            }
           } else if (isSimulatingUser) {
             updatedCurrentUser = adminOriginalSession || localAdmin;
             nextIsSimulating = false;
@@ -543,7 +568,7 @@ export const useAuthStore = create<AuthState>()(
 
               // Si USER, synchroniser le solde vers useBetStore
               if (loggedAccount.role === 'USER') {
-                useBetStore.getState().setBalance(loggedAccount.balance);
+                get().applyRemoteBalance(loggedAccount.balance);
                 useBetStore.getState().syncUserBets(loggedAccount.id);
               }
 
@@ -639,7 +664,7 @@ export const useAuthStore = create<AuthState>()(
         });
 
         if (updatedAccount.role === 'USER') {
-          useBetStore.getState().setBalance(updatedAccount.balance);
+          get().applyRemoteBalance(updatedAccount.balance);
           useBetStore.getState().syncUserBets(updatedAccount.id);
         }
 
@@ -647,6 +672,10 @@ export const useAuthStore = create<AuthState>()(
       },
 
       logout: () => {
+        if (balanceSyncTimer) {
+          clearTimeout(balanceSyncTimer);
+          balanceSyncTimer = null;
+        }
         const { currentUser, accounts, localDeviceId, authToken } = get();
 
         // Informer le serveur de la déconnexion
@@ -671,6 +700,7 @@ export const useAuthStore = create<AuthState>()(
             accounts: updatedAccounts,
             currentUser: null,
             authToken: null,
+            lastServerBalance: null,
             adminOriginalSession: null,
             isSimulatingUser: false,
           });
@@ -678,6 +708,7 @@ export const useAuthStore = create<AuthState>()(
           set({
             currentUser: null,
             authToken: null,
+            lastServerBalance: null,
             adminOriginalSession: null,
             isSimulatingUser: false,
           });
@@ -719,7 +750,12 @@ export const useAuthStore = create<AuthState>()(
         if (freshAccount.balance !== currentUser.balance) {
           set({ currentUser: freshAccount });
           if (freshAccount.role === 'USER') {
-            useBetStore.getState().setBalance(freshAccount.balance);
+            isApplyingRemoteBalance = true;
+            try {
+              useBetStore.getState().setBalance(freshAccount.balance);
+            } finally {
+              isApplyingRemoteBalance = false;
+            }
           }
         }
 
@@ -795,9 +831,17 @@ export const useAuthStore = create<AuthState>()(
           }
 
           if (res.ok && data.success && data.user) {
-            if (typeof data.user.balance === 'number' && data.user.balance !== latest.currentUser.balance) {
-              get().syncBalanceFromBetStore(data.user.balance);
-              useBetStore.getState().setBalance(data.user.balance);
+            if (typeof data.user.balance === 'number') {
+              const remoteBal = roundBalanceAmount(data.user.balance);
+              const prevServerBal = latest.lastServerBalance;
+              // Ne jamais écraser un gain local pendant un envoi en cours ni si le serveur renvoie encore l'ancien solde connu
+              if (balanceSyncInFlight === 0 && balanceSyncTimer === null) {
+                if (prevServerBal === null) {
+                  set({ lastServerBalance: remoteBal });
+                } else if (Math.abs(remoteBal - prevServerBal) >= 0.005) {
+                  get().applyRemoteBalance(remoteBal);
+                }
+              }
             }
             if (Array.isArray(data.user.allowedFeatures)) {
               get().setUserPermissionsLocally(latest.currentUser.id, data.user.allowedFeatures);
@@ -810,18 +854,93 @@ export const useAuthStore = create<AuthState>()(
         }
       },
 
-      syncBalanceFromBetStore: (newBalance: number) => {
+      applyRemoteBalance: (serverBalance: number) => {
+        const rounded = roundBalanceAmount(serverBalance);
         const { currentUser, accounts } = get();
-        if (currentUser && currentUser.role === 'USER') {
-          const updatedCurrentUser = { ...currentUser, balance: newBalance };
-          const updatedAccounts = accounts.map((a) =>
-            a.id === currentUser.id ? updatedCurrentUser : a
-          );
-          set({
-            currentUser: updatedCurrentUser,
-            accounts: updatedAccounts,
-          });
+        isApplyingRemoteBalance = true;
+        try {
+          if (currentUser && (currentUser.role === 'USER' || get().isSimulatingUser)) {
+            const updatedCurrentUser = { ...currentUser, balance: rounded };
+            const updatedAccounts = accounts.map((a) =>
+              a.id === currentUser.id ? updatedCurrentUser : a
+            );
+            set({
+              currentUser: updatedCurrentUser,
+              accounts: updatedAccounts,
+              lastServerBalance: rounded,
+            });
+          } else {
+            set({ lastServerBalance: rounded });
+          }
+          useBetStore.getState().setBalance(rounded);
+        } finally {
+          isApplyingRemoteBalance = false;
         }
+      },
+
+      syncBalanceFromBetStore: (newBalance: number) => {
+        const rounded = roundBalanceAmount(newBalance);
+        const { currentUser, accounts, authToken, isSimulatingUser } = get();
+        if (!currentUser || (currentUser.role !== 'USER' && !isSimulatingUser)) return;
+
+        const updatedCurrentUser = { ...currentUser, balance: rounded };
+        const updatedAccounts = accounts.map((a) =>
+          a.id === currentUser.id ? updatedCurrentUser : a
+        );
+        set({
+          currentUser: updatedCurrentUser,
+          accounts: updatedAccounts,
+        });
+
+        // Persister automatiquement le nouveau solde vers le serveur (gains de paris, cashout, dépôts, mini-jeux)
+        if (isApplyingRemoteBalance || isSimulatingUser) return;
+
+        const targetUserId = currentUser.id;
+        if (balanceSyncTimer) {
+          clearTimeout(balanceSyncTimer);
+        }
+        balanceSyncTimer = setTimeout(async () => {
+          balanceSyncTimer = null;
+          const activeState = get();
+          if (!activeState.currentUser || activeState.currentUser.id !== targetUserId) return;
+          const balanceToPush = roundBalanceAmount(activeState.currentUser.balance);
+          const token = activeState.authToken || authToken;
+
+          balanceSyncInFlight += 1;
+          try {
+            let synced = false;
+            if (token) {
+              const res = await fetch(`${BACKEND_URL}/api/auth/balance`, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bearer ${token}`,
+                },
+                body: JSON.stringify({ balance: balanceToPush }),
+              });
+              if (res.ok) {
+                synced = true;
+              } else if (res.status === 404) {
+                // Compatibilité backend Render avant redéploiement de /api/auth/balance
+                const fallbackRes = await executeAdminRequest(
+                  get().getFreshAdminAuthHeaders,
+                  () => {},
+                  '/api/admin/update-balance',
+                  'POST',
+                  { userId: targetUserId, newBalance: balanceToPush }
+                );
+                synced = fallbackRes.ok;
+              }
+            }
+            if (synced) {
+              set({ lastServerBalance: balanceToPush });
+            }
+          } catch {
+            // Hors ligne : le solde reste préservé localement et ne sera pas écrasé par verifyRemoteSession
+          } finally {
+            balanceSyncInFlight = Math.max(0, balanceSyncInFlight - 1);
+          }
+        }, 250);
       },
 
       hasAccessToFeature: (featureKey: string) => {
@@ -1025,7 +1144,13 @@ export const useAuthStore = create<AuthState>()(
         });
 
         if (prevCurrentUser && matchesTarget(prevCurrentUser)) {
-          useBetStore.getState().setBalance(safeBalance);
+          isApplyingRemoteBalance = true;
+          try {
+            useBetStore.getState().setBalance(safeBalance);
+          } finally {
+            isApplyingRemoteBalance = false;
+          }
+          set({ lastServerBalance: safeBalance });
         }
 
         const response = await executeAdminRequest(
@@ -1042,7 +1167,13 @@ export const useAuthStore = create<AuthState>()(
           if (shouldRollback) {
             set({ accounts: prevAccounts, currentUser: prevCurrentUser });
             if (prevCurrentUser && matchesTarget(prevCurrentUser)) {
-              useBetStore.getState().setBalance(prevCurrentUser.balance);
+              isApplyingRemoteBalance = true;
+              try {
+                useBetStore.getState().setBalance(prevCurrentUser.balance);
+              } finally {
+                isApplyingRemoteBalance = false;
+              }
+              set({ lastServerBalance: prevCurrentUser.balance });
             }
           }
           return {
@@ -1292,7 +1423,7 @@ export const useAuthStore = create<AuthState>()(
         });
 
         // Synchroniser le solde vers useBetStore pour que les jeux utilisent le solde de cet utilisateur
-        useBetStore.getState().setBalance(targetUser.balance);
+        get().applyRemoteBalance(targetUser.balance);
         useBetStore.getState().syncUserBets(targetUser.id);
 
         return { success: true };
@@ -1321,6 +1452,7 @@ export const useAuthStore = create<AuthState>()(
         accounts: state.accounts,
         currentUser: state.currentUser,
         authToken: state.authToken,
+        lastServerBalance: state.lastServerBalance,
         adminOriginalSession: state.adminOriginalSession,
         isSimulatingUser: state.isSimulatingUser,
       }),
@@ -1328,10 +1460,15 @@ export const useAuthStore = create<AuthState>()(
   )
 );
 
-// Synchronisation temps réel automatique du solde client vers le compte auth
+// Synchronisation temps réel automatique du solde client vers le compte auth et le backend
 useBetStore.subscribe((state) => {
-  const { currentUser } = useAuthStore.getState();
-  if (currentUser && currentUser.role === 'USER' && currentUser.balance !== state.balance) {
+  if (isApplyingRemoteBalance) return;
+  const { currentUser, isSimulatingUser } = useAuthStore.getState();
+  if (
+    currentUser &&
+    (currentUser.role === 'USER' || isSimulatingUser) &&
+    Math.abs((Number(currentUser.balance) || 0) - (Number(state.balance) || 0)) >= 0.005
+  ) {
     useAuthStore.getState().syncBalanceFromBetStore(state.balance);
   }
 });

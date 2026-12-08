@@ -48,7 +48,8 @@ export interface SportsTeam {
   leagueName?: string;
 }
 
-const BASE_URL = 'https://www.thesportsdb.com/api/v1/json/3';
+// Clé publique gratuite officielle TheSportsDB ("3" a été désactivée par TheSportsDB -> remplacée par "123")
+const BASE_URL = 'https://www.thesportsdb.com/api/v1/json/123';
 
 // Cache en mémoire pour garantir des performances optimales et éviter le spamming de l'API
 let leaguesMemoryCache: SportsLeague[] | null = null;

@@ -14,6 +14,9 @@ import {
   PRELOADED_FOOTBALL_LEAGUES,
   PRELOADED_FOOTBALL_TEAMS,
 } from '../data/customFootballCatalog';
+import { isLegacyDefaultCoupon } from '../constants/legacyDefaultCoupons';
+
+export { isLegacyDefaultCoupon };
 
 interface BetState {
   balance: number;
@@ -62,2073 +65,35 @@ interface BetState {
   getCouponsForUser: (userId?: string) => BetSlip[];
 }
 
-const INITIAL_COUPONS: BetSlip[] = [
-  {
-    id: '9036286027',
-    createdAt: '07.11.2026 (20:24)',
-    matchDate: '07.11.2026',
-    matchTime: '20:00',
-    type: 'Simple',
-    eventsCount: 1,
-    completedCount: 0,
-    totalOdds: 1.275,
-    stake: 500,
-    potentialPayout: 637.5,
-    status: 'Accepté',
-    isLive: true,
-    gameCategory: 'sports',
-    sport: 'Football',
-    league: 'Football . Espagne. La Liga',
-    shareCode: 'LL903628',
-    isForSale: true,
-    cashoutAmount: 470,
-    events: [
-      {
-        id: 'ev-fb-9036296027-1',
-        sport: 'Football',
-        league: 'Football . Espagne. La Liga',
-        date: '07.11.2026 (20:00)',
-        matchDate: '07.11.2026',
-        matchTime: '20:00',
-        homeTeam: {
-          name: 'Valencia',
-          logo: 'https://media.api-sports.io/football/teams/532.png',
-        },
-        awayTeam: {
-          name: 'Real Madrid',
-          logo: 'https://media.api-sports.io/football/teams/541.png',
-        },
-        prediction: '1X2. V2',
-        odd: 1.275,
-        status: 'Accepté',
-        isLive: true,
-        elapsedSeconds: 1330,
-        durationSeconds: 5400,
-        gameCategory: 'sports',
-      },
-    ],
-  },
-  {
-    id: '99736611593',
-    createdAt: '29.10.2026 (16:04)',
-    type: 'Simple',
-    eventsCount: 1,
-    completedCount: 1,
-    totalOdds: 1.59,
-    stake: 50000,
-    potentialPayout: 79500,
-    actualPayout: 79500,
-    status: 'Payé',
-    isLive: false,
-    gameCategory: 'esports',
-    sport: 'FIFA',
-    league: 'FIFA. FC 26. 5x5 Rush. Superligue',
-    shareCode: 'FA897366',
-    isForSale: false,
-    events: [
-      {
-        id: 'ev-fifa-99736611593-1',
-        sport: 'FIFA',
-        league: 'FIFA. FC 26. 5x5 Rush. Superligue',
-        date: '29.10.2026 (16:04)',
-        homeTeam: {
-          name: 'Manchester City',
-          logo: 'https://media.api-sports.io/football/teams/50.png',
-        },
-        awayTeam: {
-          name: 'Real Madrid',
-          logo: 'https://media.api-sports.io/football/teams/541.png',
-        },
-        prediction: '1X2. V1',
-        odd: 1.59,
-        status: 'Gain',
-        isLive: false,
-        actualScore: '3:1',
-        halftimeScore: '3:1 (1:0, 2:1)',
-        gameCategory: 'esports',
-      },
-    ],
-  },
-  {
-    id: '99736180539',
-    createdAt: '29.10.2026 (15:55)',
-    type: 'Simple',
-    eventsCount: 1,
-    completedCount: 1,
-    totalOdds: 5.8,
-    stake: 90,
-    potentialPayout: 522,
-    actualPayout: 522,
-    status: 'Payé',
-    isLive: false,
-    gameCategory: 'poker',
-    shareCode: 'CP8973618',
-    isForSale: false,
-    drawNumber: 'PB232803',
-    badge: 'POKE',
-    league: 'TvBet. POKER',
-    sport: 'TvBet. POKER',
-    pokerResult: {
-      board: 'A♣, 3♠, 2♠, 9♦, K♣',
-      hands: [
-        { id: 1, cards: '9♣, 8♣' },
-        { id: 2, cards: 'J♣, 5♣' },
-        { id: 3, cards: '3♣, 6♦' },
-        { id: 4, cards: '2♥, J♥' },
-        { id: 5, cards: 'A♣, 10♣' },
-        { id: 6, cards: 'Q♣, 4♥' },
-      ],
-      winnerLabel: '5 (Paire)',
-      combinationName: 'Combinaison gagnante. Une Paire',
-    },
-    events: [
-      {
-        id: 'ev-poker-99736180539-1',
-        sport: 'TvBet. POKER',
-        league: 'TvBet. POKER',
-        date: '29.10.2026 (15:55)',
-        homeTeam: { name: 'TvBet. POKER' },
-        awayTeam: { name: 'PB232803' },
-        prediction: 'Combinaison gagnante. Une Paire',
-        odd: 5.8,
-        status: 'Gain',
-        isLive: false,
-        gameCategory: 'poker',
-        roundCode: 'PB232803',
-        badge: 'POKE',
-      },
-    ],
-  },
-  {
-    id: '99704557249',
-    createdAt: '28.10.2026 (21:54)',
-    type: 'Simple',
-    eventsCount: 1,
-    completedCount: 1,
-    totalOdds: 1.98,
-    stake: 500000,
-    potentialPayout: 990000,
-    actualPayout: 990000,
-    status: 'Payé',
-    isLive: false,
-    gameCategory: 'sports',
-    sport: 'Football',
-    league: 'Football . UEFA Ligue des Champions',
-    shareCode: 'FB897045',
-    isForSale: false,
-    events: [
-      {
-        id: 'ev-fb-99704557249-1',
-        sport: 'Football',
-        league: 'Football . UEFA Ligue des Champions',
-        date: '28.10.2026 (21:54)',
-        homeTeam: { name: 'Barcelone' },
-        awayTeam: { name: 'Bayern Munich' },
-        prediction: '1X2. V1',
-        odd: 1.98,
-        status: 'Gain',
-        isLive: false,
-        actualScore: '2:1',
-        halftimeScore: '2:1 (1:0, 1:1)',
-        gameCategory: 'sports',
-      },
-    ],
-  },
-  {
-    id: '99656364623',
-    createdAt: '28.10.2026 (05:28)',
-    type: 'Combiné',
-    eventsCount: 4,
-    completedCount: 3,
-    totalOdds: 4.401,
-    stake: 200000,
-    potentialPayout: 880239,
-    actualPayout: 880239,
-    status: 'Payé',
-    isLive: false,
-    gameCategory: 'sports',
-    sport: 'Football',
-    league: 'Serie A',
-    badge: 'Serie A',
-    shareCode: 'CB896563',
-    isForSale: false,
-    events: [
-      {
-        id: 'ev-seriea-1',
-        sport: 'Football',
-        league: 'Football . Italie. Série A',
-        badge: 'Serie A',
-        date: '28 oct. 2026 (18:30)',
-        homeTeam: {
-          name: 'Venise FC',
-          logo: 'https://media.api-sports.io/football/teams/517.png',
-        },
-        awayTeam: {
-          name: 'Inter Milan',
-          logo: 'https://media.api-sports.io/football/teams/505.png',
-        },
-        prediction: '1X2. V2',
-        odd: 1.363,
-        status: 'Gain',
-        isLive: false,
-        actualScore: '0:2',
-        halftimeScore: '0:2 (0:0,0:2)',
-        gameCategory: 'sports',
-      },
-      {
-        id: 'ev-seriea-2',
-        sport: 'Football',
-        league: 'Football . Italie. Série A',
-        badge: 'Serie A',
-        date: '28 oct. 2026 (20:45)',
-        homeTeam: {
-          name: 'Genoa',
-          logo: 'https://media.api-sports.io/football/teams/495.png',
-        },
-        awayTeam: {
-          name: 'Juventus',
-          logo: 'https://media.api-sports.io/football/teams/496.png',
-        },
-        prediction: 'Au Moins une Equipe va marquer. Plus de (1.5) - Oui',
-        odd: 1.65,
-        status: 'Gain',
-        isLive: false,
-        actualScore: '2:0',
-        halftimeScore: '2:0 (2:0,0:0)',
-        gameCategory: 'sports',
-      },
-      {
-        id: 'ev-seriea-3',
-        sport: 'Football',
-        league: 'Football . Angleterre. Coupe de la Ligue',
-        date: '28 oct. 2026 (20:30)',
-        homeTeam: {
-          name: 'Manchester City',
-          logo: 'https://media.api-sports.io/football/teams/50.png',
-        },
-        awayTeam: {
-          name: 'Brighton & Hove Albion',
-          logo: 'https://media.api-sports.io/football/teams/51.png',
-        },
-        prediction: '1X + Total Equipe 2. 1X Et Plus de (0.5) - Oui',
-        odd: 1.9,
-        status: 'Gain',
-        isLive: false,
-        actualScore: '3:2',
-        halftimeScore: '3:2 (1:1,1:1,0:0,1:0)',
-        gameCategory: 'sports',
-      },
-      {
-        id: 'ev-seriea-bonus-4',
-        sport: 'Bonus',
-        league: 'Bonus',
-        date: '28 oct. 2026',
-        homeTeam: { name: 'Bonus' },
-        awayTeam: { name: '' },
-        prediction: 'Bonus, Bonus pari combiné',
-        odd: 1.03,
-        status: 'Gain',
-        isLive: false,
-        gameCategory: 'sports',
-      },
-    ],
-  },
-  {
-    id: '99642570109',
-    createdAt: '27.10.2026 (21:06)',
-    type: 'Simple',
-    eventsCount: 1,
-    completedCount: 1,
-    totalOdds: 1.885,
-    stake: 100000,
-    potentialPayout: 188500,
-    actualPayout: 188500,
-    status: 'Payé',
-    isLive: false,
-    gameCategory: 'sports',
-    sport: 'Football',
-    league: 'Serie A',
-    badge: 'Serie A',
-    shareCode: 'FB896425',
-    isForSale: false,
-    events: [
-      {
-        id: 'ev-seriea-5',
-        sport: 'Football',
-        league: 'Football . Italie. Série A',
-        badge: 'Serie A',
-        date: '27.10.2026 (21:06)',
-        homeTeam: { name: 'Fiorentina' },
-        awayTeam: { name: 'AS Roma' },
-        prediction: '1X2. V1',
-        odd: 1.885,
-        status: 'Gain',
-        isLive: false,
-        actualScore: '5:1',
-        halftimeScore: '5:1 (3:1, 2:0)',
-        gameCategory: 'sports',
-      },
-    ],
-  },
-  {
-    id: '99854491023',
-    createdAt: '31 oct. 2026 (23:35)',
-    type: 'Simple',
-    eventsCount: 1,
-    completedCount: 0,
-    totalOdds: 1.92,
-    stake: 5000,
-    potentialPayout: 9600,
-    status: 'Accepté',
-    isLive: true,
-    gameCategory: 'esports',
-    sport: 'FIFA',
-    league: 'FIFA. FC 25. 3x3. Ligue de conférence',
-    shareCode: 'RM898544',
-    isForSale: true,
-    events: [
-      {
-        id: 'ev-fifa-roma-oly-9985',
-        sport: 'FIFA',
-        league: 'FIFA. FC 25. 3x3. Ligue de conférence',
-        date: '31 oct. 2026 (23:35)',
-        homeTeam: { name: 'Roma', logo: 'https://media.api-sports.io/football/teams/497.png' },
-        awayTeam: { name: 'Olympiacos', logo: 'https://media.api-sports.io/football/teams/553.png' },
-        prediction: 'Total pair. Oui',
-        odd: 1.92,
-        status: 'Accepté',
-        isLive: true,
-        actualScore: '2:2',
-        scoreFinal: '2:2',
-        halftimeScore: '2:2 (2:2)',
-        scoreDetail: '2:2 (2:2)',
-        elapsedSeconds: 195,
-        durationSeconds: 360,
-        gameCategory: 'esports',
-      },
-    ],
-  },
-  {
-    id: '99809879727',
-    createdAt: '30.10.2026 (22:27)',
-    type: 'Simple',
-    eventsCount: 1,
-    completedCount: 0,
-    totalOdds: 5.8,
-    stake: 90,
-    potentialPayout: 522,
-    status: 'Accepté',
-    isLive: true,
-    gameCategory: 'poker',
-    shareCode: 'PK898098',
-    isForSale: false,
-    drawNumber: 'PB233537',
-    badge: 'POKE',
-    league: 'TvBet. POKER',
-    sport: 'TvBet. POKER',
-    events: [
-      {
-        id: 'ev-poker-99809879727-1',
-        sport: 'TvBet. POKER',
-        league: 'TvBet. POKER',
-        date: '30 oct. 2026 (22:30)',
-        homeTeam: { name: 'TvBet. POKER' },
-        awayTeam: { name: 'PB233537' },
-        prediction: 'Combinaison gagnante. Une Paire',
-        odd: 5.8,
-        status: 'Accepté',
-        isLive: true,
-        gameCategory: 'poker',
-        roundCode: 'PB233537',
-        badge: 'POKE',
-      },
-    ],
-  },
-  {
-    id: '99810937599',
-    createdAt: '30.10.2026 (22:51)',
-    type: 'Simple',
-    eventsCount: 1,
-    completedCount: 1,
-    totalOdds: 1.74,
-    stake: 90,
-    potentialPayout: 156.6,
-    actualPayout: 156.6,
-    status: 'Payé',
-    isLive: false,
-    gameCategory: 'poker',
-    shareCode: 'PK898109',
-    isForSale: false,
-    drawNumber: 'PB233545',
-    badge: 'POKE',
-    league: 'TvBet. POKER',
-    sport: 'TvBet. POKER',
-    pokerResult: {
-      board: '9♣, 4♥, 8♠, K♥, 3♦',
-      hands: [
-        { id: 1, cards: '6♦, A♣' },
-        { id: 2, cards: 'A♠, 6♣' },
-        { id: 3, cards: 'K♠, 7♥' },
-        { id: 4, cards: '2♠, 4♦' },
-        { id: 5, cards: '9♥, 9♠' },
-        { id: 6, cards: '5♠, 10♣' },
-      ],
-      winnerLabel: '5 (Brelan)',
-      combinationName: 'Combinaison gagnante. Brelan',
-    },
-    events: [
-      {
-        id: 'ev-poker-99810937599-1',
-        sport: 'TvBet. POKER',
-        league: 'TvBet. POKER',
-        date: '30 oct. 2026 (22:50)',
-        homeTeam: { name: 'TvBet. POKER' },
-        awayTeam: { name: 'PB233545' },
-        prediction: 'Combinaison gagnante. Brelan',
-        odd: 1.74,
-        status: 'Gain',
-        isLive: false,
-        gameCategory: 'poker',
-        roundCode: 'PB233545',
-        badge: 'POKE',
-        pokerResult: {
-          board: '9♣, 4♥, 8♠, K♥, 3♦',
-          hands: [
-            { id: 1, cards: '6♦, A♣' },
-            { id: 2, cards: 'A♠, 6♣' },
-            { id: 3, cards: 'K♠, 7♥' },
-            { id: 4, cards: '2♠, 4♦' },
-            { id: 5, cards: '9♥, 9♠' },
-            { id: 6, cards: '5♠, 10♣' },
-          ],
-          winnerLabel: '5 (Brelan)',
-          combinationName: 'Combinaison gagnante. Brelan',
-        },
-      },
-    ],
-  },
-  {
-    id: '99800294973',
-    createdAt: '30.10.2026 (19:25)',
-    type: 'Combiné',
-    eventsCount: 11,
-    completedCount: 0,
-    totalOdds: 36.768,
-    stake: 500,
-    potentialPayout: 18384.49,
-    status: 'Accepté',
-    isLive: false,
-    gameCategory: 'sports',
-    shareCode: 'CB898002',
-    isForSale: false,
-    league: 'Principaux événements : 3',
-    events: [
-      {
-        id: 'ev-barca-alaves-9980',
-        sport: 'Football',
-        league: 'Football . Espagne. La Liga',
-        date: '31 oct. 2026 (21:00)',
-        badge: 'LaLiga',
-        homeTeam: {
-          name: 'Barcelone',
-          logo: 'https://media.api-sports.io/football/teams/529.png',
-        },
-        awayTeam: {
-          name: 'Deportivo Alavés',
-          logo: 'https://media.api-sports.io/football/teams/542.png',
-        },
-        prediction: 'Total 1. (2.5) Plus de',
-        odd: 1.4,
-        status: 'Accepté',
-        isLive: false,
-        gameCategory: 'sports',
-      },
-      {
-        id: 'ev-milan-inter-9980',
-        sport: 'Football',
-        league: 'Football . Italie. Série A',
-        date: '31 oct. 2026 (20:45)',
-        badge: 'Serie A',
-        homeTeam: {
-          name: 'Milan',
-          logo: 'https://media.api-sports.io/football/teams/489.png',
-        },
-        awayTeam: {
-          name: 'Inter Milan',
-          logo: 'https://media.api-sports.io/football/teams/505.png',
-        },
-        prediction: 'Total. (2.5) Plus de',
-        odd: 1.698,
-        status: 'Accepté',
-        isLive: false,
-        gameCategory: 'sports',
-      },
-      {
-        id: 'ev-bologna-monza-9980',
-        sport: 'Football',
-        league: 'Football . Italie. Série A',
-        date: '31 oct. 2026 (15:00)',
-        badge: 'Serie A',
-        homeTeam: {
-          name: 'Bologna1909',
-          logo: 'https://media.api-sports.io/football/teams/500.png',
-        },
-        awayTeam: {
-          name: 'Monza 1912',
-          logo: 'https://media.api-sports.io/football/teams/1579.png',
-        },
-        prediction: 'Double chance. 1X',
-        odd: 1.206,
-        status: 'Accepté',
-        isLive: false,
-        gameCategory: 'sports',
-      },
-      {
-        id: 'ev-udinese-roma-9980',
-        sport: 'Football',
-        league: 'Football . Italie. Série A',
-        date: '31 oct. 2026 (18:00)',
-        badge: 'Serie A',
-        homeTeam: {
-          name: 'Udinese Calcio',
-          logo: 'https://media.api-sports.io/football/teams/494.png',
-        },
-        awayTeam: {
-          name: 'Roma',
-          logo: 'https://media.api-sports.io/football/teams/497.png',
-        },
-        prediction: 'Deux équipes vont marquer. Oui',
-        odd: 1.69,
-        status: 'Accepté',
-        isLive: false,
-        gameCategory: 'sports',
-      },
-      {
-        id: 'ev-mancity-brighton-9980',
-        sport: 'Football',
-        league: 'Football . Angleterre. Premier League',
-        date: '31 oct. 2026 (16:00)',
-        homeTeam: {
-          name: 'Manchester City',
-          logo: 'https://media.api-sports.io/football/teams/50.png',
-        },
-        awayTeam: {
-          name: 'Brighton & Hove Albion',
-          logo: 'https://media.api-sports.io/football/teams/51.png',
-        },
-        prediction: 'Deux équipes vont marquer. Oui',
-        odd: 1.57,
-        status: 'Accepté',
-        isLive: false,
-        gameCategory: 'sports',
-      },
-      {
-        id: 'ev-ajax-az-9980',
-        sport: 'Football',
-        league: 'Football . Pays-Bas. Eredivisie',
-        date: '31 oct. 2026 (21:00)',
-        homeTeam: {
-          name: 'Ajax',
-          logo: 'https://media.api-sports.io/football/teams/194.png',
-        },
-        awayTeam: {
-          name: 'AZ Alkmaar',
-          logo: 'https://media.api-sports.io/football/teams/197.png',
-        },
-        prediction: 'Deux équipes vont marquer. Oui',
-        odd: 1.38,
-        status: 'Accepté',
-        isLive: false,
-        gameCategory: 'sports',
-      },
-      {
-        id: 'ev-leverkusen-stuttgart-9980',
-        sport: 'Football',
-        league: 'Football . Allemagne. Bundesliga',
-        date: '31 oct. 2026 (15:30)',
-        homeTeam: {
-          name: 'Bayer 04 Leverkusen',
-          logo: 'https://media.api-sports.io/football/teams/168.png',
-        },
-        awayTeam: {
-          name: 'VfB Stuttgart',
-          logo: 'https://media.api-sports.io/football/teams/172.png',
-        },
-        prediction: 'Deux équipes vont marquer. Oui',
-        odd: 1.33,
-        status: 'Accepté',
-        isLive: false,
-        gameCategory: 'sports',
-      },
-      {
-        id: 'ev-psg-lens-9980',
-        sport: 'Football',
-        league: 'Football . France. Ligue 1',
-        date: '31 oct. 2026 (17:00)',
-        homeTeam: {
-          name: 'Paris Saint-Germain',
-          logo: 'https://media.api-sports.io/football/teams/85.png',
-        },
-        awayTeam: {
-          name: 'Lens',
-          logo: 'https://media.api-sports.io/football/teams/116.png',
-        },
-        prediction: 'Total 1. (1.5) Plus de',
-        odd: 1.35,
-        status: 'Accepté',
-        isLive: false,
-        gameCategory: 'sports',
-      },
-      {
-        id: 'ev-real-valencia-9980',
-        sport: 'Football',
-        league: 'Football . Espagne. La Liga',
-        date: '31 oct. 2026 (21:00)',
-        badge: 'LaLiga',
-        homeTeam: {
-          name: 'Real Madrid',
-          logo: 'https://media.api-sports.io/football/teams/541.png',
-        },
-        awayTeam: {
-          name: 'Valencia',
-          logo: 'https://media.api-sports.io/football/teams/532.png',
-        },
-        prediction: 'Double chance. 1X',
-        odd: 1.36,
-        status: 'Accepté',
-        isLive: false,
-        gameCategory: 'sports',
-      },
-      {
-        id: 'ev-liverpool-chelsea-9980',
-        sport: 'Football',
-        league: 'Football . Angleterre. Premier League',
-        date: '31 oct. 2026 (17:30)',
-        homeTeam: {
-          name: 'Liverpool',
-          logo: 'https://media.api-sports.io/football/teams/40.png',
-        },
-        awayTeam: {
-          name: 'Chelsea',
-          logo: 'https://media.api-sports.io/football/teams/49.png',
-        },
-        prediction: 'Total. (1.5) Plus de',
-        odd: 1.304,
-        status: 'Accepté',
-        isLive: false,
-        gameCategory: 'sports',
-      },
-      {
-        id: 'ev-bonus-9980',
-        sport: 'Bonus',
-        league: 'Bonus',
-        date: '31 oct. 2026',
-        homeTeam: { name: 'Bonus' },
-        awayTeam: { name: '' },
-        prediction: 'Bonus, Bonus pari combiné',
-        odd: 1.1,
-        status: 'Accepté',
-        isLive: false,
-        gameCategory: 'sports',
-      },
-    ],
-  },
-  {
-    id: '99755801725',
-    createdAt: '29.10.2026 (22:23)',
-    type: 'Combiné',
-    eventsCount: 2,
-    completedCount: 0,
-    totalOdds: 1.921,
-    stake: 500,
-    potentialPayout: 960.92,
-    status: 'Accepté',
-    isLive: false,
-    gameCategory: 'sports',
-    shareCode: 'LL8975',
-    isForSale: true,
-    canSell: true,
-    sellPrice: 460,
-    cashoutAmount: 460,
-    league: 'LaLiga',
-    events: [
-      {
-        id: 'ev-villarreal-espanyol-9975',
-        sport: 'Football',
-        league: 'Football . Espagne. La Liga',
-        date: '30.10.2026 (21:00)',
-        roundCode: 'Tour 11',
-        badge: 'LaLiga',
-        homeTeam: {
-          name: 'Villarreal',
-          logo: 'https://media.api-sports.io/football/teams/533.png',
-        },
-        awayTeam: {
-          name: 'Espanyol',
-          logo: 'https://media.api-sports.io/football/teams/540.png',
-        },
-        prediction: '1X2. V1',
-        odd: 1.41,
-        status: 'Accepté',
-        isLive: false,
-        gameCategory: 'sports',
-      },
-      {
-        id: 'ev-spain-winner-9975',
-        sport: 'Football',
-        league: 'Football . Espagne. Vainqueur',
-        date: '30.10.2026 (21:00)',
-        badge: 'LaLiga',
-        homeTeam: {
-          name: 'Spain. La Liga. 2026/27. Winner',
-        },
-        awayTeam: {
-          name: '',
-        },
-        prediction: 'Qui va gagner. Barcelone - Oui',
-        odd: 1.363,
-        status: 'Accepté',
-        isLive: false,
-        gameCategory: 'sports',
-      },
-    ],
-  },
-  {
-    id: '99711034853',
-    createdAt: '29.10.2026 (00:28)',
-    type: 'Simple',
-    eventsCount: 1,
-    completedCount: 1,
-    totalOdds: 1.45,
-    stake: 90,
-    potentialPayout: 130.5,
-    actualPayout: 130.5,
-    status: 'Payé',
-    isLive: false,
-    gameCategory: 'sports',
-    shareCode: 'SP8971',
-    isForSale: false,
-    league: 'LaLiga',
-    events: [
-      {
-        id: 'ev-madrid-getafe-9971',
-        sport: 'Football',
-        league: 'Football . Espagne. La Liga',
-        date: '29.10.2026 (00:00)',
-        badge: 'LaLiga',
-        homeTeam: {
-          name: 'Real Madrid',
-          logo: 'https://media.api-sports.io/football/teams/541.png',
-        },
-        awayTeam: {
-          name: 'Getafe',
-          logo: 'https://media.api-sports.io/football/teams/546.png',
-        },
-        prediction: '1X2. V1',
-        odd: 1.45,
-        status: 'Gain',
-        isLive: false,
-        actualScore: '2:0',
-        halftimeScore: '2:0 (1:0,1:0)',
-        gameCategory: 'sports',
-      },
-    ],
-  },
-  {
-    id: '99694684045',
-    createdAt: '28.10.2026 (19:40)',
-    type: 'Simple',
-    eventsCount: 1,
-    completedCount: 1,
-    totalOdds: 2.625,
-    stake: 1000,
-    potentialPayout: 2625,
-    status: 'Perdu',
-    isLive: false,
-    gameCategory: 'esports',
-    shareCode: 'FF896946',
-    isForSale: false,
-    events: [
-      {
-        id: 'ev-fifa-chelsea-arsenal-9969',
-        sport: 'FIFA',
-        league: 'FIFA. FC 26. 5x5 Rush. Superligue',
-        date: '28.10.2026 (19:40)',
-        homeTeam: {
-          name: 'Chelsea',
-          logo: 'https://media.api-sports.io/football/teams/49.png',
-        },
-        awayTeam: {
-          name: 'Arsenal',
-          logo: 'https://media.api-sports.io/football/teams/42.png',
-        },
-        prediction: '1X2. V1',
-        odd: 2.625,
-        status: 'Perte',
-        isLive: false,
-        actualScore: '1:3',
-        halftimeScore: '1:3 (1:3)',
-        gameCategory: 'esports',
-      },
-    ],
-  },
-  {
-    id: '99694250971',
-    createdAt: '28.10.2026 (19:34)',
-    type: 'Simple',
-    eventsCount: 1,
-    completedCount: 1,
-    totalOdds: 1.345,
-    stake: 90,
-    potentialPayout: 121.05,
-    actualPayout: 121.05,
-    status: 'Payé',
-    isLive: false,
-    gameCategory: 'esports',
-    shareCode: 'FF8969',
-    isForSale: false,
-    events: [
-      {
-        id: 'ev-fifa-bayern-napoli-9969',
-        sport: 'FIFA',
-        league: 'FIFA. FC 26. 5x5 Rush. Superligue',
-        date: '28.10.2026 (19:30)',
-        homeTeam: {
-          name: 'Bayern Munich',
-          logo: 'https://media.api-sports.io/football/teams/157.png',
-        },
-        awayTeam: {
-          name: 'Napoli',
-          logo: 'https://media.api-sports.io/football/teams/492.png',
-        },
-        prediction: '1X2. V1',
-        odd: 1.345,
-        status: 'Gain',
-        isLive: false,
-        actualScore: '6:1',
-        halftimeScore: '6:1 (6:1)',
-        gameCategory: 'esports',
-      },
-    ],
-  },
-  {
-    id: '99680022549',
-    createdAt: '28.10.2026 (15:50)',
-    type: 'Combiné',
-    eventsCount: 2,
-    completedCount: 2,
-    totalOdds: 2.334,
-    stake: 1000,
-    potentialPayout: 2334,
-    status: 'Perdu',
-    isLive: false,
-    gameCategory: 'sports',
-    shareCode: 'ML8968',
-    isForSale: false,
-    league: 'Serie A',
-    events: [
-      {
-        id: 'ev-venise-inter-9968',
-        sport: 'Football',
-        league: 'Football . Italie. Série A',
-        date: '28.10.2026 (18:30)',
-        roundCode: 'Tour 9',
-        badge: 'Serie A',
-        homeTeam: {
-          name: 'Venise FC',
-          logo: 'https://media.api-sports.io/football/teams/517.png',
-        },
-        awayTeam: {
-          name: 'Inter Milan',
-          logo: 'https://media.api-sports.io/football/teams/505.png',
-        },
-        prediction: '1X2. V2',
-        odd: 1.37,
-        status: 'Gain',
-        isLive: false,
-        actualScore: '0:2',
-        halftimeScore: '0:2 (0:0,0:2)',
-        gameCategory: 'sports',
-      },
-      {
-        id: 'ev-milan-bologna-9968',
-        sport: 'Football',
-        league: 'Football . Italie. Série A',
-        date: '28.10.2026 (18:30)',
-        roundCode: 'Tour 9',
-        badge: 'Serie A',
-        homeTeam: {
-          name: 'Milan',
-          logo: 'https://media.api-sports.io/football/teams/489.png',
-        },
-        awayTeam: {
-          name: 'Bologna1909',
-          logo: 'https://media.api-sports.io/football/teams/500.png',
-        },
-        prediction: '1X2. V1',
-        odd: 1.704,
-        status: 'Perte',
-        isLive: false,
-        actualScore: '2:4',
-        halftimeScore: '2:4 (2:1,0:3)',
-        gameCategory: 'sports',
-      },
-    ],
-  },
-  {
-    id: '99527149789',
-    createdAt: '25.10.2026 (17:20)',
-    type: 'Combiné',
-    eventsCount: 2,
-    completedCount: 2,
-    totalOdds: 8.998,
-    stake: 500,
-    potentialPayout: 4499,
-    status: 'Perdu',
-    isLive: false,
-    gameCategory: 'sports',
-    shareCode: 'ML8952',
-    isForSale: false,
-    league: 'LaLiga',
-    events: [
-      {
-        id: 'ev-sevilla-valencia-9952',
-        sport: 'Football',
-        league: 'Football . Espagne. La Liga',
-        date: '25.10.2026 (18:00)',
-        badge: 'LaLiga',
-        homeTeam: {
-          name: 'Sevilla',
-          logo: 'https://media.api-sports.io/football/teams/536.png',
-        },
-        awayTeam: {
-          name: 'Valencia',
-          logo: 'https://media.api-sports.io/football/teams/532.png',
-        },
-        prediction: '1X2. V1',
-        odd: 2.45,
-        status: 'Perte',
-        isLive: false,
-        actualScore: '1:2',
-        halftimeScore: '1:2 (0:1,1:1)',
-        gameCategory: 'sports',
-      },
-      {
-        id: 'ev-sociedad-betis-9952',
-        sport: 'Football',
-        league: 'Football . Espagne. La Liga',
-        date: '25.10.2026 (20:00)',
-        badge: 'LaLiga',
-        homeTeam: {
-          name: 'Real Sociedad',
-          logo: 'https://media.api-sports.io/football/teams/548.png',
-        },
-        awayTeam: {
-          name: 'Real Betis',
-          logo: 'https://media.api-sports.io/football/teams/543.png',
-        },
-        prediction: 'Total. (2.5) Plus de',
-        odd: 3.67,
-        status: 'Perte',
-        isLive: false,
-        actualScore: '0:1',
-        halftimeScore: '0:1 (0:0,0:1)',
-        gameCategory: 'sports',
-      },
-    ],
-  },
-  {
-    id: '99485827375',
-    createdAt: '25.10.2026 (07:44)',
-    type: 'Simple',
-    eventsCount: 1,
-    completedCount: 1,
-    totalOdds: 6,
-    stake: 5000,
-    potentialPayout: 30000,
-    status: 'Perdu',
-    isLive: false,
-    gameCategory: 'sports',
-    shareCode: 'ML8948',
-    isForSale: false,
-    events: [
-      {
-        id: 'ev-foot-9948',
-        sport: 'Football',
-        league: 'Football . Match amical',
-        date: '25.10.2026 (08:00)',
-        homeTeam: {
-          name: 'Ajax',
-          logo: 'https://media.api-sports.io/football/teams/194.png',
-        },
-        awayTeam: {
-          name: 'Benfica',
-          logo: 'https://media.api-sports.io/football/teams/211.png',
-        },
-        prediction: 'Score exact: 3:0',
-        odd: 6,
-        status: 'Perte',
-        isLive: false,
-        actualScore: '1:1',
-        halftimeScore: '1:1 (0:1,1:0)',
-        gameCategory: 'sports',
-      },
-    ],
-  },
-  {
-    id: '98964599389',
-    createdAt: '17.10.2026 (08:52)',
-    type: 'Combiné',
-    eventsCount: 2,
-    completedCount: 2,
-    totalOdds: 3.021,
-    stake: 500000,
-    potentialPayout: 1510760,
-    actualPayout: 1510760,
-    status: 'Payé',
-    isLive: false,
-    gameCategory: 'sports',
-    shareCode: 'ML8896',
-    isForSale: false,
-    league: 'LaLiga',
-    events: [
-      {
-        id: 'ev-bayern-leipzig-9896',
-        sport: 'Football',
-        league: 'Football . Allemagne. Bundesliga',
-        date: '17.10.2026 (16:30)',
-        badge: 'LaLiga',
-        homeTeam: {
-          name: 'Bayern Munich',
-          logo: 'https://media.api-sports.io/football/teams/157.png',
-        },
-        awayTeam: {
-          name: 'RasenBallsport Leipzig',
-          logo: 'https://media.api-sports.io/football/teams/173.png',
-        },
-        prediction: 'Total. (4.5) Plus de',
-        odd: 1.79,
-        status: 'Gain',
-        isLive: false,
-        actualScore: '6:1',
-        halftimeScore: '6:1 (3:0,3:1)',
-        gameCategory: 'sports',
-      },
-      {
-        id: 'ev-espanyol-atletico-9896',
-        sport: 'Football',
-        league: 'Football . Espagne. La Liga',
-        date: '17.10.2026 (20:00)',
-        badge: 'LaLiga',
-        homeTeam: {
-          name: 'Espanyol',
-          logo: 'https://media.api-sports.io/football/teams/540.png',
-        },
-        awayTeam: {
-          name: 'Atlético de Madrid',
-          logo: 'https://media.api-sports.io/football/teams/530.png',
-        },
-        prediction: '1X2. V2',
-        odd: 1.688,
-        status: 'Gain',
-        isLive: false,
-        actualScore: '0:1',
-        halftimeScore: '0:1 (0:0,0:1)',
-        gameCategory: 'sports',
-      },
-    ],
-  },
-  {
-    id: '98909739359',
-    createdAt: '16.10.2026 (09:59)',
-    type: 'Combiné',
-    eventsCount: 2,
-    completedCount: 2,
-    totalOdds: 2.734,
-    stake: 500000,
-    potentialPayout: 1367400,
-    actualPayout: 1367400,
-    status: 'Payé',
-    isLive: false,
-    gameCategory: 'sports',
-    shareCode: 'ML8890',
-    isForSale: false,
-    events: [
-      {
-        id: 'ev-frankfurt-cologne-9890',
-        sport: 'Football',
-        league: 'Football . Allemagne. Bundesliga',
-        date: '16.10.2026 (19:30)',
-        homeTeam: {
-          name: 'Eintracht Frankfurt',
-          logo: 'https://media.api-sports.io/football/teams/169.png',
-        },
-        awayTeam: {
-          name: 'Cologne',
-          logo: 'https://media.api-sports.io/football/teams/192.png',
-        },
-        prediction: 'Total. (4) Moins de',
-        odd: 1.59,
-        status: 'Gain',
-        isLive: false,
-        actualScore: '1:0',
-        halftimeScore: '1:0 (0:0,1:0)',
-        gameCategory: 'sports',
-      },
-      {
-        id: 'ev-deportivo-levante-9890',
-        sport: 'Football',
-        league: 'Football . Espagne. La Liga',
-        date: '16.10.2026 (20:00)',
-        homeTeam: {
-          name: 'Deportivo de A Coruna',
-          logo: 'https://media.api-sports.io/football/teams/544.png',
-        },
-        awayTeam: {
-          name: 'Levante UD',
-          logo: 'https://media.api-sports.io/football/teams/539.png',
-        },
-        prediction: 'Deux équipes vont marquer. Oui',
-        odd: 1.72,
-        status: 'Gain',
-        isLive: false,
-        actualScore: '1:1',
-        halftimeScore: '1:1 (0:0,1:1)',
-        gameCategory: 'sports',
-      },
-    ],
-  },
-  {
-    id: '99736180539',
-    createdAt: '29.10.2026 (03:55 PM)',
-    type: 'Simple',
-    eventsCount: 1,
-    completedCount: 1,
-    totalOdds: 5.8,
-    stake: 90,
-    potentialPayout: 522,
-    status: 'Payé',
-    isLive: false,
-    gameCategory: 'poker',
-    shareCode: 'CP8973618',
-    isForSale: false,
-    pokerResult: {
-      board: 'A♣, 3♠, 2♠, 9♦, K♣',
-      hands: [
-        { id: 1, cards: '9♣, 8♣' },
-        { id: 2, cards: 'J♣, 5♣' },
-        { id: 3, cards: '3♣, 6♦' },
-        { id: 4, cards: '2♥, J♥' },
-        { id: 5, cards: 'A♣, 10♣' },
-        { id: 6, cards: 'Q♣, 4♥' },
-      ],
-      winnerLabel: '5 (Paire)',
-      combinationName: 'Combinaison gagnante. Une Paire',
-    },
-    events: [
-      {
-        id: 'ev-poker-99736180539-1',
-        sport: 'TvBet. POKER',
-        league: 'TvBet. POKER',
-        date: '29.10.2026 (03:55 PM)',
-        homeTeam: { name: 'TvBet. POKER' },
-        awayTeam: { name: 'TvBet' },
-        prediction: 'Combinaison gagnante. Une Paire',
-        odd: 5.8,
-        status: 'Gain',
-        isLive: false,
-        gameCategory: 'poker',
-        roundCode: 'PB232803',
-      },
-    ],
-  },
-  {
-    id: '99193928697',
-    createdAt: '20.10.2026 (17:14)',
-    type: 'Combiné',
-    eventsCount: 2,
-    completedCount: 0,
-    totalOdds: 33.64,
-    stake: 500,
-    potentialPayout: 16820,
-    status: 'Accepté',
-    isLive: true,
-    gameCategory: 'poker',
-    shareCode: 'CP8919',
-    isForSale: false,
-    events: [
-      {
-        id: 'ev-poker-9919-1',
-        sport: 'TvBet. POKER',
-        league: 'TvBet. POKER',
-        date: '20.10.2026 (17:22)',
-        homeTeam: { name: 'TvBet. POKER' },
-        awayTeam: { name: 'TvBet' },
-        prediction: 'Combinaison gagnante. Une Paire',
-        odd: 5.8,
-        status: 'Accepté',
-        isLive: true,
-        gameCategory: 'poker',
-        roundCode: 'PB227671',
-      },
-      {
-        id: 'ev-poker-9919-2',
-        sport: 'TvBet. POKER',
-        league: 'TvBet. POKER',
-        date: '20.10.2026 (17:20)',
-        homeTeam: { name: 'TvBet. POKER' },
-        awayTeam: { name: 'TvBet' },
-        prediction: 'Combinaison gagnante. Une Paire',
-        odd: 5.8,
-        status: 'Accepté',
-        isLive: true,
-        gameCategory: 'poker',
-        roundCode: 'PB227670',
-      },
-    ],
-  },
-  {
-    id: '99193515741',
-    createdAt: '20.10.2026 (17:09)',
-    type: 'Simple',
-    eventsCount: 1,
-    completedCount: 0,
-    totalOdds: 5.2,
-    stake: 90,
-    potentialPayout: 468,
-    status: 'Accepté',
-    isLive: true,
-    gameCategory: 'poker',
-    shareCode: 'CP8919-2',
-    isForSale: false,
-    events: [
-      {
-        id: 'ev-poker-9919-simple-1',
-        sport: 'TvBet. POKER',
-        league: 'TvBet. POKER',
-        date: '20.10.2026 (17:09)',
-        homeTeam: { name: 'TvBet. POKER' },
-        awayTeam: { name: 'TvBet' },
-        prediction: 'Combinaison gagnante. Une Paire',
-        odd: 5.2,
-        status: 'Accepté',
-        isLive: true,
-        gameCategory: 'poker',
-        roundCode: 'PB227668',
-      },
-    ],
-  },
-  {
-    id: '99193508467',
-    createdAt: '20.10.2026 (17:09)',
-    type: 'Simple',
-    eventsCount: 1,
-    completedCount: 0,
-    totalOdds: 1000,
-    stake: 90,
-    potentialPayout: 90000,
-    status: 'Accepté',
-    isLive: true,
-    gameCategory: 'poker',
-    shareCode: 'CP8919-3',
-    isForSale: false,
-    events: [
-      {
-        id: 'ev-poker-9919-simple-2',
-        sport: 'TvBet. POKER',
-        league: 'TvBet. POKER',
-        date: '20.10.2026 (17:09)',
-        homeTeam: { name: 'TvBet. POKER' },
-        awayTeam: { name: 'TvBet' },
-        prediction: 'Quinte Flush Royale',
-        odd: 1000,
-        status: 'Accepté',
-        isLive: true,
-        gameCategory: 'poker',
-        roundCode: 'PB227667',
-      },
-    ],
-  },
-  {
-    id: '99147610641',
-    createdAt: '19.10.2026 (21:42)',
-    type: 'Simple',
-    eventsCount: 1,
-    completedCount: 1,
-    totalOdds: 2.325,
-    stake: 100000,
-    potentialPayout: 232500,
-    actualPayout: 232500,
-    status: 'Payé',
-    isLive: false,
-    gameCategory: 'sports',
-    shareCode: 'CP8914',
-    isForSale: false,
-    events: [
-      {
-        id: 'ev-tottenham-9914',
-        sport: 'Football',
-        league: 'Angleterre. Premier League',
-        date: '19.10.2026 (20:00)',
-        homeTeam: {
-          name: 'Tottenham Hotspur',
-          logo: 'https://media.api-sports.io/football/teams/47.png',
-        },
-        awayTeam: {
-          name: 'Coventry City',
-          logo: 'https://media.api-sports.io/football/teams/1346.png',
-        },
-        prediction: 'Total. (3.5) Plus de',
-        odd: 2.325,
-        status: 'Gain',
-        isLive: false,
-        actualScore: '3-1',
-        halftimeScore: '3:1 (1:0, 2:1)',
-        gameCategory: 'sports',
-      },
-    ],
-  },
-  {
-    id: '95801058016',
-    createdAt: '07.10.2026 (16:11)',
-    type: 'Simple',
-    eventsCount: 1,
-    completedCount: 1,
-    totalOdds: 100,
-    stake: 1000,
-    potentialPayout: 100000,
-    actualPayout: 100000,
-    status: 'Payé',
-    isLive: true,
-    gameCategory: 'sports',
-    shareCode: 'CP8580',
-    isForSale: false,
-    events: [
-      {
-        id: 'ev-nextgen-9580',
-        sport: 'Football',
-        league: 'NextGen Trophy U17',
-        date: '07.10.2026 (16:11)',
-        homeTeam: {
-          name: 'Red Bull Salzburg U17',
-          logo: 'https://media.api-sports.io/football/teams/571.png',
-        },
-        awayTeam: {
-          name: 'Ajax U17',
-          logo: 'https://media.api-sports.io/football/teams/194.png',
-        },
-        prediction: 'Vainqueur : Red Bull Salzburg U17',
-        odd: 100,
-        status: 'Gain',
-        isLive: true,
-        actualScore: '1-1',
-        halftimeScore: '1:1 (0:0, 1:1)',
-        gameCategory: 'sports',
-      },
-    ],
-  },
-  {
-    id: '96037893293',
-    createdAt: '27.09.2026 (08:30)',
-    type: 'Simple',
-    eventsCount: 1,
-    completedCount: 0,
-    totalOdds: 58,
-    stake: 5000,
-    potentialPayout: 290000,
-    status: 'Accepté',
-    gameCategory: 'sports',
-    shareCode: 'CP8603',
-    isForSale: false,
-    events: [
-      {
-        id: 'ev-fifa-9603',
-        sport: 'FIFA',
-        league: 'FC 25. 3x3. Champions League',
-        date: '27.09.2026 (08:50)',
-        homeTeam: {
-          name: 'Johnstone Burgh',
-          logo: 'https://media.api-sports.io/football/teams/256.png',
-        },
-        awayTeam: {
-          name: '07 Diefflen',
-          logo: 'https://media.api-sports.io/football/teams/10278.png',
-        },
-        prediction: 'Score exact. 7-7',
-        odd: 58,
-        status: 'Accepté',
-        isLive: false,
-        gameCategory: 'sports',
-    badge: 'FIFA',
-      },
-    ],
-  },
-  {
-    id: '96180587255',
-    createdAt: '26.09.2026 (12:48)',
-    type: 'Simple',
-    eventsCount: 1,
-    completedCount: 0,
-    totalOdds: 58,
-    stake: 5000,
-    potentialPayout: 290000,
-    status: 'Accepté',
-    gameCategory: 'sports',
-    shareCode: 'CP8618',
-    isForSale: false,
-    events: [
-      {
-        id: 'ev-foot-9618',
-        sport: 'Football',
-        league: 'Matchs amicaux des clubs',
-        date: '26.09.2026 (13:00)',
-        homeTeam: { name: 'Bayern Munich' },
-        awayTeam: { name: 'Arsenal' },
-        prediction: 'Score exact: 2-1',
-        odd: 58,
-        status: 'Accepté',
-        isLive: false,
-        gameCategory: 'sports',
-      },
-    ],
-  },
-  {
-    id: '96799754787',
-    createdAt: '26.09.2026 (12:45)',
-    type: 'Combiné',
-    eventsCount: 3,
-    completedCount: 3,
-    totalOdds: 28152,
-    stake: 500,
-    potentialPayout: 14076000,
-    actualPayout: 14076000,
-    status: 'Payé',
-    gameCategory: 'sports',
-    shareCode: 'CP8679',
-    isForSale: false,
-    events: [
-      {
-        id: 'ev-foot-9679-1',
-        sport: 'Football',
-        league: 'Ligue des Champions',
-        date: '26.09.2026 (13:00)',
-        homeTeam: { name: 'Real Madrid' },
-        awayTeam: { name: 'Liverpool' },
-        prediction: 'Score exact: 3-1',
-        odd: 56,
-        status: 'Gain',
-        isLive: false,
-        actualScore: '3-1',
-        gameCategory: 'sports',
-      },
-      {
-        id: 'ev-foot-9679-2',
-        sport: 'Football',
-        league: 'Ligue des Champions',
-        date: '26.09.2026 (13:00)',
-        homeTeam: { name: 'PSG' },
-        awayTeam: { name: 'Inter Milan' },
-        prediction: 'Score exact: 2-2',
-        odd: 42,
-        status: 'Gain',
-        isLive: false,
-        actualScore: '2-2',
-        gameCategory: 'sports',
-      },
-      {
-        id: 'ev-foot-9679-3',
-        sport: 'Football',
-        league: 'Premier League',
-        date: '26.09.2026 (13:00)',
-        homeTeam: { name: 'Chelsea' },
-        awayTeam: { name: 'Man City' },
-        prediction: 'Score exact: 1-2',
-        odd: 12,
-        status: 'Gain',
-        isLive: false,
-        actualScore: '1-2',
-        gameCategory: 'sports',
-      },
-    ],
-  },
-  {
-    id: '96856631156',
-    createdAt: '23.09.2026 (13:35)',
-    type: 'Combiné',
-    eventsCount: 2,
-    completedCount: 2,
-    totalOdds: 4224,
-    stake: 1000,
-    potentialPayout: 4224000,
-    actualPayout: 4224000,
-    status: 'Payé',
-    gameCategory: 'sports',
-    shareCode: 'CP8685',
-    isForSale: false,
-    events: [
-      {
-        id: 'ev-foot-9685-1',
-        sport: 'Football',
-        league: 'Ligue des Champions',
-        date: '23.09.2026 (14:00)',
-        homeTeam: { name: 'Barcelona' },
-        awayTeam: { name: 'Juventus' },
-        prediction: 'Score exact: 2-0',
-        odd: 64,
-        status: 'Gain',
-        isLive: false,
-        actualScore: '2-0',
-        gameCategory: 'sports',
-      },
-      {
-        id: 'ev-foot-9685-2',
-        sport: 'Football',
-        league: 'Ligue des Champions',
-        date: '23.09.2026 (14:00)',
-        homeTeam: { name: 'Bayern Munich' },
-        awayTeam: { name: 'AC Milan' },
-        prediction: 'Score exact: 3-1',
-        odd: 66,
-        status: 'Gain',
-        isLive: false,
-        actualScore: '3-1',
-        gameCategory: 'sports',
-      },
-    ],
-  },
-  {
-    id: '95133576275',
-    createdAt: '24.09.2026 (07:58)',
-    type: 'Combiné',
-    eventsCount: 2,
-    completedCount: 0,
-    totalOdds: 1815,
-    stake: 1850,
-    potentialPayout: 3357750,
-    status: 'Accepté',
-    gameCategory: 'sports',
-    shareCode: 'CP1815',
-    isForSale: true,
-    cashoutAmount: 1800,
-    events: [
-      {
-        id: 'ev-live-1',
-        sport: 'Football',
-        league: 'Matchs amicaux des clubs',
-        date: '24.09.2026 (08:00)',
-        homeTeam: { name: 'Chelsea' },
-        awayTeam: { name: 'Arsenal' },
-        prediction: 'Score exact: 3-2',
-        odd: 55,
-        status: 'Accepté',
-        isLive: true,
-        actualScore: '1-1',
-        gameCategory: 'sports',
-      },
-      {
-        id: 'ev-live-2',
-        sport: 'Football',
-        league: 'Matchs amicaux des clubs',
-        date: '24.09.2026 (08:00)',
-        homeTeam: { name: 'Bayern Munich' },
-        awayTeam: { name: 'Borussia Dortmund' },
-        prediction: 'Score exact: 4-2',
-        odd: 33,
-        status: 'Accepté',
-        isLive: true,
-        actualScore: '2-1',
-        gameCategory: 'sports',
-      },
-    ],
-  },
-  {
-    id: '95344055521',
-    createdAt: '24.09.2026 (07:57)',
-    type: 'Combiné',
-    eventsCount: 2,
-    completedCount: 0,
-    totalOdds: 1815,
-    stake: 1850,
-    potentialPayout: 3357750,
-    status: 'Accepté',
-    gameCategory: 'sports',
-    shareCode: 'CP8534',
-    isForSale: true,
-    cashoutAmount: 1800,
-    events: [
-      {
-        id: 'ev-live-3',
-        sport: 'Football',
-        league: 'Matchs amicaux des clubs',
-        date: '24.09.2026 (08:00)',
-        homeTeam: { name: 'Real Madrid' },
-        awayTeam: { name: 'Manchester City' },
-        prediction: 'Score exact: 2-3',
-        odd: 55,
-        status: 'Accepté',
-        isLive: true,
-        actualScore: '0-0',
-        gameCategory: 'sports',
-      },
-      {
-        id: 'ev-live-4',
-        sport: 'Football',
-        league: 'Matchs amicaux des clubs',
-        date: '24.09.2026 (08:00)',
-        homeTeam: { name: 'Inter Milan' },
-        awayTeam: { name: 'Juventus' },
-        prediction: 'Score exact: 3-1',
-        odd: 33,
-        status: 'Accepté',
-        isLive: true,
-        actualScore: '1-0',
-        gameCategory: 'sports',
-      },
-    ],
-  },
-  {
-    id: '95699466605',
-    createdAt: '12.09.2026 (08:55)',
-    type: 'Combiné',
-    eventsCount: 3,
-    completedCount: 3,
-    totalOdds: 14364,
-    stake: 1500,
-    potentialPayout: 21546000,
-    actualPayout: 21546000,
-    status: 'Payé',
-    gameCategory: 'sports',
-    shareCode: 'CP8569',
-    isForSale: false,
-    events: [
-      {
-        id: 'ev-won-1',
-        sport: 'Football',
-        league: 'Matchs amicaux des clubs',
-        date: '12.09.2026 (09:00)',
-        homeTeam: { name: 'FC Groningen' },
-        awayTeam: { name: 'Minnesota United FC' },
-        prediction: 'Score exact: 1-0',
-        odd: 23,
-        status: 'Gain',
-        actualScore: '1-0',
-        gameCategory: 'sports',
-      },
-      {
-        id: 'ev-won-2',
-        sport: 'Football',
-        league: 'Matchs amicaux des clubs',
-        date: '12.09.2026 (09:00)',
-        homeTeam: { name: 'FC Twente' },
-        awayTeam: { name: 'Queens Park Rangers' },
-        prediction: 'Score exact: 1-2',
-        odd: 26,
-        status: 'Gain',
-        actualScore: '1-2',
-        gameCategory: 'sports',
-      },
-      {
-        id: 'ev-won-3',
-        sport: 'Football',
-        league: 'Matchs amicaux des clubs',
-        date: '12.09.2026 (09:00)',
-        homeTeam: { name: 'FK Bodo/Glimt' },
-        awayTeam: { name: 'Paraná Clube' },
-        prediction: 'Score exact: 3-1',
-        odd: 24,
-        status: 'Gain',
-        actualScore: '3-1',
-        gameCategory: 'sports',
-      },
-    ],
-  },
-  {
-    id: '482910481',
-    createdAt: '09.09.2026 (14:32)',
-    type: 'Combiné',
-    eventsCount: 2,
-    completedCount: 2,
-    totalOdds: 72.00,
-    stake: 500,
-    potentialPayout: 36000,
-    actualPayout: 36000,
-    status: 'Payé',
-    gameCategory: 'sports',
-    shareCode: 'CP7200',
-    isForSale: false,
-    events: [
-      {
-        id: 'e1',
-        sport: 'Football',
-        league: 'Matchs amicaux des clubs',
-        date: '09.09.2026 (14:32)',
-        homeTeam: { name: 'FC Groningen' },
-        awayTeam: { name: 'Minnesota United FC' },
-        prediction: 'Score exact: 1-0',
-        odd: 9.00,
-        status: 'Gain',
-        actualScore: '1-0',
-        gameCategory: 'sports',
-      },
-      {
-        id: 'e2',
-        sport: 'Football',
-        league: 'Matchs amicaux des clubs',
-        date: '09.09.2026 (14:32)',
-        homeTeam: { name: 'FC Twente' },
-        awayTeam: { name: 'Queens Park Rangers' },
-        prediction: 'Score exact: 1-2',
-        odd: 8.00,
-        status: 'Gain',
-        actualScore: '1-2',
-        gameCategory: 'sports',
-      },
-    ],
-  },
-  {
-    id: '96270208738',
-    createdAt: '20.09.2026 (11:40)',
-    type: 'Combiné',
-    eventsCount: 2,
-    completedCount: 0,
-    totalOdds: 8800,
-    stake: 500,
-    potentialPayout: 4400000,
-    status: 'Accepté',
-    gameCategory: 'sports',
-    shareCode: 'CP8800',
-    isForSale: true,
-    cashoutAmount: 475,
-    events: [
-      {
-        id: 'ev-ref-1',
-        sport: 'Football',
-        league: 'Matchs amicaux des clubs',
-        date: '13.09.2026 (04:00)',
-        homeTeam: { name: 'Aalesunds U19' },
-        awayTeam: { name: 'AA Iguaçu' },
-        prediction: 'Score exact: 6-3',
-        odd: 100,
-        status: 'Accepté',
-        gameCategory: 'sports',
-      },
-      {
-        id: 'ev-ref-2',
-        sport: 'Football',
-        league: 'Matchs amicaux des clubs',
-        date: '13.09.2026 (04:00)',
-        homeTeam: { name: 'FK Bodo/Glimt U19' },
-        awayTeam: { name: 'Paraná Clube U19' },
-        prediction: 'Score exact: 5-2',
-        odd: 88,
-        status: 'Accepté',
-        gameCategory: 'sports',
-      },
-    ],
-  },
-  {
-    id: '96118228811',
-    createdAt: '05.09.2026 (01:47)',
-    type: 'Simple',
-    eventsCount: 1,
-    completedCount: 1,
-    totalOdds: 600,
-    stake: 650,
-    potentialPayout: 390000,
-    actualPayout: 390000,
-    status: 'Payé',
-    isLive: true,
-    gameCategory: 'poker',
-    drawNumber: 'PB286750',
-    shareCode: 'PK600',
-    isForSale: false,
-    events: [
-      {
-        id: 'ev-poker-ref',
-        sport: 'Cyber-Sport',
-        league: 'TvBet. POKER',
-        date: '05.09.2026 (01:50)',
-        homeTeam: { name: 'Main 1' },
-        awayTeam: { name: 'Main 6' },
-        prediction: 'Combinaison gagnante. Quinte flush',
-        odd: 600,
-        status: 'Gain',
-        isLive: true,
-        roundCode: 'PB286750',
-        badge: 'POKE',
-        gameCategory: 'poker',
-      },
-    ],
-  },
-  {
-    id: '95792134012',
-    createdAt: '06.09.2026 (17:45)',
-    type: 'Combiné',
-    eventsCount: 2,
-    completedCount: 0,
-    totalOdds: 3.98,
-    stake: 2000,
-    potentialPayout: 7960,
-    status: 'Accepté',
-    gameCategory: 'sports',
-    shareCode: 'FIFA88',
-    isForSale: true,
-    cashoutAmount: 1950,
-    events: [
-      {
-        id: 'ev-fifa-1',
-        sport: 'FIFA',
-        league: 'FIFA. Ligue des Champions',
-        date: '06.09.2026 (18:00)',
-        isLive: true,
-        homeTeam: { name: 'Real Madrid' },
-        awayTeam: { name: 'Manchester City' },
-        prediction: 'V1 (Temps Réglementaire)',
-        odd: 2.15,
-        status: 'Accepté',
-        gameCategory: 'sports',
-      },
-      {
-        id: 'ev-fifa-2',
-        sport: 'FIFA',
-        league: 'FIFA. Championnat d\'Espagne',
-        date: '06.09.2026 (19:30)',
-        isLive: false,
-        homeTeam: { name: 'FC Barcelona' },
-        awayTeam: { name: 'Atletico Madrid' },
-        prediction: 'Total plus de (2.5)',
-        odd: 1.85,
-        status: 'Accepté',
-        gameCategory: 'sports',
-      },
-    ],
-  },
-  {
-    id: '94910283741',
-    createdAt: '01.09.2026 (19:15)',
-    type: 'Combiné',
-    eventsCount: 2,
-    completedCount: 2,
-    totalOdds: 5.40,
-    stake: 1000,
-    potentialPayout: 5400,
-    actualPayout: 0,
-    status: 'Perdu',
-    gameCategory: 'sports',
-    shareCode: 'LOST01',
-    isForSale: false,
-    events: [
-      {
-        id: 'ev-lost-1',
-        sport: 'FIFA',
-        league: 'FIFA. Ligue des Champions',
-        date: '01.09.2026 (19:30)',
-        homeTeam: { name: 'Bayern Munich' },
-        awayTeam: { name: 'Paris Saint-Germain' },
-        prediction: 'V1',
-        odd: 1.80,
-        status: 'Perdu',
-        actualScore: '1-2',
-        gameCategory: 'sports',
-      },
-      {
-        id: 'ev-lost-2',
-        sport: 'FIFA',
-        league: 'FIFA. Championnat d\'Angleterre',
-        date: '01.09.2026 (20:00)',
-        homeTeam: { name: 'Liverpool' },
-        awayTeam: { name: 'Arsenal' },
-        prediction: 'Total plus de (2.5)',
-        odd: 3.00,
-        status: 'Gain',
-        actualScore: '3-1',
-        gameCategory: 'sports',
-      },
-    ],
-  },
-  {
-    id: '95104674928',
-    createdAt: '02.09.2026 (13:30)',
-    type: 'Combiné',
-    eventsCount: 2,
-    completedCount: 2,
-    totalOdds: 2710.4,
-    stake: 5000,
-    potentialPayout: 13552000,
-    actualPayout: 13552000,
-    status: 'Payé',
-    gameCategory: 'sports',
-    shareCode: 'KW928',
-    isForSale: false,
-    events: [
-      {
-        id: 'ev-kw-1',
-        sport: 'Football',
-        league: 'Koweït. Championnat du Koweït',
-        date: '02.09.2026 (14:00)',
-        homeTeam: { name: 'Al-Salmiya' },
-        awayTeam: { name: 'Al-Arabi Kuwait' },
-        prediction: 'Score exact : 2–2',
-        odd: 52,
-        status: 'Gain',
-        actualScore: '2-2',
-        halftimeScore: '2:2 (1:1, 1:1)',
-        gameCategory: 'sports',
-      },
-      {
-        id: 'ev-kw-2',
-        sport: 'Football',
-        league: 'Koweït. Championnat du Koweït',
-        date: '02.09.2026 (16:30)',
-        homeTeam: { name: 'Al-Qadsia' },
-        awayTeam: { name: 'Kazma SC' },
-        prediction: 'Score exact : 3–2',
-        odd: 52.12,
-        status: 'Gain',
-        actualScore: '3-2',
-        halftimeScore: '3:2 (2:1, 1:1)',
-        gameCategory: 'sports',
-      },
-    ],
-  },
-  {
-    id: '95435548340',
-    createdAt: '03.09.2026 (13:00)',
-    type: 'Combiné',
-    eventsCount: 2,
-    completedCount: 0,
-    totalOdds: 33516,
-    stake: 3500,
-    potentialPayout: 117306000,
-    status: 'Accepté',
-    gameCategory: 'sports',
-    shareCode: 'A8KF2',
-    isForSale: true,
-    cashoutAmount: 3325,
-    events: [
-      {
-        id: 'ev-vleague-1',
-        sport: 'Football',
-        league: 'Vietnam · V-League',
-        date: '03.09.2026 (13:15)',
-        homeTeam: { name: 'Albany Rush' },
-        awayTeam: { name: 'Aksu Pavlodar' },
-        prediction: 'Score exact. 5–4',
-        odd: 69,
-        status: 'Accepté',
-        actualScore: '5-4',
-        roundCode: '0903001',
-        gameCategory: 'sports',
-      },
-      {
-        id: 'ev-vleague-2',
-        sport: 'Football',
-        league: 'Vietnam · V-League',
-        date: '03.09.2026 (13:30)',
-        homeTeam: { name: 'Aberdeen Fc' },
-        awayTeam: { name: 'Aarau' },
-        prediction: 'Score exact. 4–4',
-        odd: 485.74,
-        status: 'Accepté',
-        actualScore: '4-4',
-        roundCode: '0903002',
-        gameCategory: 'sports',
-      },
-    ],
-  },
-  {
-    id: '95517683766',
-    createdAt: '03.09.2026 (15:01)',
-    type: 'Combiné',
-    eventsCount: 2,
-    completedCount: 0,
-    totalOdds: 1000000,
-    stake: 90,
-    potentialPayout: 90000000,
-    status: 'Accepté',
-    isLive: true,
-    gameCategory: 'poker',
-    drawNumber: 'PB286750',
-    shareCode: 'PK89X',
-    isForSale: false,
-    cashoutAmount: 85,
-    events: [
-      {
-        id: 'ev-poker-1',
-        sport: 'Cyber-Sport',
-        league: 'TvBet. POKER',
-        date: '03.09.2026 (15:03)',
-        homeTeam: { name: 'Main 1' },
-        awayTeam: { name: 'Main 6' },
-        prediction: 'Combinaison gagnante. Carte haute',
-        odd: 1000,
-        status: 'Accepté',
-        isLive: true,
-        roundCode: 'PB840645',
-        badge: 'POKE',
-        gameCategory: 'poker',
-      },
-      {
-        id: 'ev-poker-2',
-        sport: 'Cyber-Sport',
-        league: 'TvBet. POKER',
-        date: '03.09.2026 (15:06)',
-        homeTeam: { name: 'Main 1' },
-        awayTeam: { name: 'Main 6' },
-        prediction: 'Combinaison gagnante. Carte haute',
-        odd: 1000,
-        status: 'Accepté',
-        isLive: true,
-        roundCode: 'PB653039',
-        badge: 'POKE',
-        gameCategory: 'poker',
-      },
-    ],
-  },
-  {
-    id: '92574662089',
-    createdAt: '03.09.2026 (20:00)',
-    type: 'Combiné',
-    eventsCount: 2,
-    completedCount: 0,
-    totalOdds: 3795,
-    stake: 500,
-    potentialPayout: 1897500,
-    status: 'Accepté',
-    gameCategory: 'sports',
-    shareCode: 'VN77Q',
-    isForSale: true,
-    cashoutAmount: 480,
-    events: [
-      {
-        id: 'ev-foot-1',
-        sport: 'Football',
-        league: 'Vietnam · V-League',
-        date: '03.09.2026 (20:00)',
-        homeTeam: { name: 'Albany Rush' },
-        awayTeam: { name: 'Aksu Pavlodar' },
-        prediction: 'Score exact : 5–4',
-        odd: 69,
-        status: 'Accepté',
-        actualScore: '5-4',
-        gameCategory: 'sports',
-      },
-      {
-        id: 'ev-foot-2',
-        sport: 'Football',
-        league: 'Vietnam · V-League',
-        date: '03.09.2026 (20:00)',
-        homeTeam: { name: 'Aberdeen Fc' },
-        awayTeam: { name: 'Aarau' },
-        prediction: 'Score exact : 4–4',
-        odd: 55,
-        status: 'Accepté',
-        actualScore: '4-4',
-        gameCategory: 'sports',
-      },
-    ],
-  },
-];
+const INITIAL_COUPONS: BetSlip[] = [];
+
+const roundMoney = (val: number): number => {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return 0;
+  return Math.round(num * 100) / 100;
+};
+
+const isPaidCouponStatus = (status?: string | null): boolean => {
+  const s = String(status || '').trim().toLowerCase();
+  return (
+    s === 'payé' ||
+    s === 'paye' ||
+    s === 'gagné' ||
+    s === 'gagne' ||
+    s === 'gain' ||
+    s === 'paid'
+  );
+};
+
+const computeCouponWinPayout = (coupon: BetSlip): number => {
+  const pot = Number(coupon.potentialPayout);
+  if (Number.isFinite(pot) && pot > 0) return roundMoney(pot);
+  const act = Number(coupon.actualPayout);
+  if (Number.isFinite(act) && act > 0) return roundMoney(act);
+  const stake = Number(coupon.stake) || 0;
+  const odds = Number(coupon.totalOdds) || 1;
+  return roundMoney(stake * odds);
+};
 
 const INITIAL_LEAGUES: CustomLeague[] = [
   ...PRELOADED_FOOTBALL_LEAGUES,
@@ -2178,15 +143,7 @@ export const useBetStore = create<BetState>()(
     (set, get) => ({
       balance: 26522743.89,
       activeSlip: [],
-      coupons: INITIAL_COUPONS.map((c) => {
-        const normalizedId = normalizeTicketIdPrefix(c.id);
-        return {
-          ...c,
-          id: normalizedId,
-          userId: c.userId || 'user-demo-1',
-          ticketNumber: normalizeTicketIdPrefix(c.ticketNumber || normalizedId),
-        };
-      }),
+      coupons: [],
       deletedCouponIds: [],
       customLeagues: INITIAL_LEAGUES,
       customTeams: INITIAL_TEAMS,
@@ -2218,13 +175,14 @@ export const useBetStore = create<BetState>()(
         }
 
         let targetUserId = userId || coupon.userId;
-        if (!targetUserId) {
+        if (!targetUserId || targetUserId === 'user-demo-1') {
           try {
             const { useAuthStore } = require('./authStore');
             targetUserId = useAuthStore.getState().currentUser?.id;
           } catch (e) {}
         }
-        targetUserId = targetUserId || 'user-demo-1';
+        targetUserId =
+          targetUserId && targetUserId !== 'user-demo-1' ? targetUserId : 'local-user';
 
         // Horodatage strict : combine date et heure sans décalage
         const combined = combineDateAndTime(
@@ -2260,6 +218,7 @@ export const useBetStore = create<BetState>()(
           ...coupon,
           id: normalizedCouponId,
           userId: targetUserId,
+          isUserCreated: true,
           ticketNumber: normalizeTicketIdPrefix(coupon.ticketNumber || normalizedCouponId),
           createdAt: coupon.createdAt || combined.formatted,
           startDate: coupon.startDate || combined.isoString,
@@ -2270,11 +229,13 @@ export const useBetStore = create<BetState>()(
 
         set((state) => ({
           coupons: [couponWithUser, ...state.coupons.filter((c) => c.id !== couponWithUser.id)],
-          balance: state.balance - coupon.stake,
+          balance: roundMoney(Math.max(0, Number(state.balance) - (Number(coupon.stake) || 0))),
         }));
 
         // Sauvegarde asynchrone sur le backend
-        betApiService.saveBetToBackend(couponWithUser, targetUserId);
+        if (targetUserId && targetUserId !== 'local-user') {
+          betApiService.saveBetToBackend(couponWithUser, targetUserId);
+        }
       },
 
       addMatchToBetCoupon: (matchPayload: any) => {
@@ -2318,13 +279,22 @@ export const useBetStore = create<BetState>()(
 
       updateCouponStatus: (couponId: string, status: BetStatus) => {
         let actualPayout = 0;
-        set((state) => ({
-          coupons: state.coupons.map((c) => {
+        set((state) => {
+          let balanceDelta = 0;
+          const updatedCoupons = state.coupons.map((c) => {
             if (c.id !== couponId) return c;
-            const isWinning = status === 'Payé' || status === 'Gagné' || status === 'Gain';
+            const wasPaid = isPaidCouponStatus(c.status);
+            const isWinning = isPaidCouponStatus(status);
             const isLost = status === 'Perdu' || status === 'Perte';
             const isSettled = isWinning || isLost || status === 'Annulé';
-            actualPayout = isWinning ? (c.potentialPayout || c.actualPayout || 0) : 0;
+            const winPayout = computeCouponWinPayout(c);
+            actualPayout = isWinning ? winPayout : 0;
+
+            if (isWinning && !wasPaid) {
+              balanceDelta += winPayout;
+            } else if (!isWinning && wasPaid) {
+              balanceDelta -= Number(c.actualPayout) || winPayout;
+            }
 
             const updatedEvents = c.events
               ? c.events.map((ev) => {
@@ -2364,8 +334,13 @@ export const useBetStore = create<BetState>()(
               completedCount: isWinning || isLost ? c.eventsCount : 0,
               actualPayout,
             };
-          }),
-        }));
+          });
+
+          return {
+            coupons: updatedCoupons,
+            balance: roundMoney(Math.max(0, Number(state.balance) + balanceDelta)),
+          };
+        });
         betApiService.updateBetStatusOnBackend(couponId, status, actualPayout);
       },
 
@@ -2429,12 +404,17 @@ export const useBetStore = create<BetState>()(
             });
 
             const newStatus: BetStatus = isWon ? 'Payé' : 'Perdu';
+            const wasPaid = isPaidCouponStatus(coupon.status);
+            const winPayout = computeCouponWinPayout(coupon);
             finalStatus = newStatus;
-            if (isWon && coupon.status !== 'Payé') {
-              balanceChange += coupon.potentialPayout;
-              payout = coupon.potentialPayout;
+            if (isWon && !wasPaid) {
+              balanceChange += winPayout;
+              payout = winPayout;
             } else if (isWon) {
-              payout = coupon.potentialPayout;
+              payout = winPayout;
+            } else if (!isWon && wasPaid) {
+              balanceChange -= Number(coupon.actualPayout) || winPayout;
+              payout = 0;
             }
 
             return {
@@ -2442,14 +422,14 @@ export const useBetStore = create<BetState>()(
               status: newStatus,
               isLive: false,
               completedCount: coupon.eventsCount,
-              actualPayout: isWon ? coupon.potentialPayout : 0,
+              actualPayout: isWon ? winPayout : 0,
               events: updatedEvents,
             };
           });
 
           return {
             coupons: updatedCoupons,
-            balance: state.balance + balanceChange,
+            balance: roundMoney(Math.max(0, Number(state.balance) + balanceChange)),
           };
         });
 
@@ -2468,7 +448,7 @@ export const useBetStore = create<BetState>()(
           let balanceDelta = 0;
           const nextCoupons = state.coupons.map((c) => {
             if (c.id !== couponId) return c;
-            const wasPaid = c.status === 'Payé';
+            const wasPaid = isPaidCouponStatus(c.status);
             const newEvents = c.events.map((e, idx) => {
               const evKey = e.id || `ev-${idx}`;
               if (e.id !== eventId && evKey !== eventId) return e;
@@ -2550,8 +530,11 @@ export const useBetStore = create<BetState>()(
             }
             updatedCouponStatus = newCouponStatus;
 
+            const winPayout = computeCouponWinPayout(c);
             if (newCouponStatus === 'Payé' && !wasPaid) {
-              balanceDelta += c.potentialPayout;
+              balanceDelta += winPayout;
+            } else if (wasPaid && newCouponStatus !== 'Payé') {
+              balanceDelta -= Number(c.actualPayout) || winPayout;
             }
 
             return {
@@ -2560,13 +543,13 @@ export const useBetStore = create<BetState>()(
               status: newCouponStatus,
               isLive: allCompleted ? false : c.isLive,
               completedCount: completedEventsCount,
-              actualPayout: allWon ? c.potentialPayout : anyLost && allCompleted ? 0 : c.actualPayout,
+              actualPayout: allWon ? winPayout : anyLost && allCompleted ? 0 : c.actualPayout,
             };
           });
 
           return {
             coupons: nextCoupons,
-            balance: state.balance + balanceDelta,
+            balance: roundMoney(Math.max(0, Number(state.balance) + balanceDelta)),
           };
         });
 
@@ -2592,11 +575,15 @@ export const useBetStore = create<BetState>()(
         let payout = 0;
         set((state) => {
           const coupon = state.coupons.find((c) => c.id === couponId);
-          if (!coupon) return state;
+          if (!coupon || coupon.status === 'Vendu' || isPaidCouponStatus(coupon.status)) {
+            return state;
+          }
 
-          payout = coupon.cashoutAmount || Math.round((Number(coupon.stake) || 500) * 0.94);
+          payout = roundMoney(
+            Number(coupon.cashoutAmount) || Math.round((Number(coupon.stake) || 500) * 0.94)
+          );
           return {
-            balance: state.balance + payout,
+            balance: roundMoney(Number(state.balance) + payout),
             coupons: state.coupons.map((c) =>
               c.id === couponId
                 ? { ...c, status: 'Vendu', isForSale: false, isLive: false, actualPayout: payout }
@@ -2642,15 +629,19 @@ export const useBetStore = create<BetState>()(
       },
 
       setBalance: (amount: number) => {
-        set({ balance: amount });
+        set({ balance: roundMoney(Math.max(0, Number(amount) || 0)) });
       },
 
       deposit: (amount: number) => {
-        set((state) => ({ balance: state.balance + amount }));
+        const delta = Number(amount);
+        if (!Number.isFinite(delta) || delta <= 0) return;
+        set((state) => ({ balance: roundMoney(Number(state.balance) + delta) }));
       },
 
       withdraw: (amount: number) => {
-        set((state) => ({ balance: Math.max(0, state.balance - amount) }));
+        const delta = Number(amount);
+        if (!Number.isFinite(delta) || delta <= 0) return;
+        set((state) => ({ balance: roundMoney(Math.max(0, Number(state.balance) - delta)) }));
       },
 
       addCustomLeague: (league: CustomLeague) => {
@@ -2680,57 +671,98 @@ export const useBetStore = create<BetState>()(
 
       syncUserBets: async (userId: string) => {
         if (!userId) return;
+        // Nettoyer immédiatement tout ancien pari par défaut présent en mémoire
+        set((state) => {
+          const cleaned = state.coupons.filter((c) => !isLegacyDefaultCoupon(c));
+          return cleaned.length === state.coupons.length ? state : { coupons: cleaned };
+        });
+
         try {
           const remoteBets = await betApiService.fetchUserBets(userId);
-          if (remoteBets && remoteBets.length > 0) {
+          const legacyRemoteDefaults = (remoteBets || []).filter((b) => isLegacyDefaultCoupon(b));
+          if (legacyRemoteDefaults.length > 0) {
+            legacyRemoteDefaults.forEach((b) => {
+              betApiService.deleteBetOnBackend(b.id);
+            });
+          }
+
+          const validRemoteBets = (remoteBets || []).filter((b) => !isLegacyDefaultCoupon(b));
+
+          if (validRemoteBets.length > 0) {
             set((state) => {
+              const deletedSet = new Set(
+                (state.deletedCouponIds || []).flatMap((id) => [
+                  String(id),
+                  normalizeTicketIdPrefix(id),
+                ])
+              );
               const map = new Map<string, BetSlip>();
-              // 1. D'abord les coupons distants
-              for (const rawRemote of remoteBets) {
+
+              // 1. D'abord les coupons distants légitimes de cet utilisateur
+              for (const rawRemote of validRemoteBets) {
                 const normId = normalizeTicketIdPrefix(rawRemote.id);
+                if (deletedSet.has(normId) || deletedSet.has(String(rawRemote.id))) continue;
                 const r: BetSlip = {
                   ...rawRemote,
                   id: normId,
+                  userId: rawRemote.userId || userId,
+                  isUserCreated: true,
                   ticketNumber: normalizeTicketIdPrefix(rawRemote.ticketNumber || normId),
                 };
                 map.set(normId, r);
               }
-              // 2. Fusionner avec les coupons locaux pour préserver les enrichissements
+
+              const otherUsersCoupons: BetSlip[] = [];
+
+              // 2. Fusionner avec les coupons locaux légitimes de cet utilisateur
               for (const rawLoc of state.coupons) {
+                if (isLegacyDefaultCoupon(rawLoc)) continue;
                 const normId = normalizeTicketIdPrefix(rawLoc.id);
+                if (deletedSet.has(normId) || deletedSet.has(String(rawLoc.id))) continue;
+
                 const loc: BetSlip = {
                   ...rawLoc,
                   id: normId,
                   ticketNumber: normalizeTicketIdPrefix(rawLoc.ticketNumber || normId),
                 };
+
+                if (loc.userId && loc.userId !== 'local-user' && loc.userId !== userId) {
+                  otherUsersCoupons.push(loc);
+                  continue;
+                }
+
                 const existing = map.get(normId);
                 if (existing) {
-                  // Conserver les détails locaux essentiels (pokerResult, événements enrichis, matchTime)
                   map.set(normId, {
                     ...existing,
                     ...loc,
                     id: normId,
+                    userId: userId,
+                    isUserCreated: true,
                     ticketNumber: loc.ticketNumber || existing.ticketNumber || normId,
                     status: existing.status || loc.status,
                     gameCategory: loc.gameCategory || existing.gameCategory,
-                    events: (loc.events && loc.events.length > 0) ? loc.events : existing.events,
+                    events: loc.events && loc.events.length > 0 ? loc.events : existing.events,
                     pokerResult: loc.pokerResult || existing.pokerResult,
                     drawNumber: loc.drawNumber || existing.drawNumber,
                     matchTime: loc.matchTime || existing.matchTime,
                     matchDate: loc.matchDate || existing.matchDate,
                   });
-                } else {
-                  // Garder les coupons locaux non encore enregistrés sur le serveur
-                  map.set(normId, loc);
+                } else if (
+                  loc.userId === userId ||
+                  (loc.isUserCreated && (!loc.userId || loc.userId === 'local-user'))
+                ) {
+                  map.set(normId, { ...loc, userId, isUserCreated: true });
                 }
               }
+
               return {
-                coupons: Array.from(map.values()),
+                coupons: [...Array.from(map.values()), ...otherUsersCoupons],
               };
             });
           } else {
             const currentCoupons = get().coupons.filter(
-              (c) => !c.userId || c.userId === userId || c.userId === 'user-demo-1'
+              (c) => !isLegacyDefaultCoupon(c) && c.userId === userId
             );
             if (currentCoupons.length > 0) {
               await betApiService.syncAllBetsToBackend(userId, currentCoupons);
@@ -2742,9 +774,13 @@ export const useBetStore = create<BetState>()(
       },
 
       getCouponsForUser: (userId?: string) => {
-        const all = get().coupons;
+        const all = (get().coupons || []).filter((c) => !isLegacyDefaultCoupon(c));
         if (!userId || userId === 'all') return all;
-        return all.filter((c) => !c.userId || c.userId === userId || c.userId === 'user-demo-1');
+        return all.filter(
+          (c) =>
+            c.userId === userId ||
+            ((!c.userId || c.userId === 'local-user') && Boolean(c.isUserCreated))
+        );
       },
     }),
     {
@@ -2763,34 +799,16 @@ export const useBetStore = create<BetState>()(
         }
         merged.deletedCouponIds = Array.from(deletedSet);
         if (Array.isArray(persistedState?.coupons)) {
-          const initialMap = new Map(
-            INITIAL_COUPONS.map((c) => [normalizeTicketIdPrefix(c.id), c])
-          );
-          const updatedPersisted = persistedState.coupons
+          merged.coupons = persistedState.coupons
+            .filter((c: BetSlip) => !isLegacyDefaultCoupon(c))
             .map((c: BetSlip) => {
               const normId = normalizeTicketIdPrefix(c.id);
               const normTicket = normalizeTicketIdPrefix(c.ticketNumber || normId);
               return { ...c, id: normId, ticketNumber: normTicket };
             })
-            .filter((c: BetSlip) => !deletedSet.has(String(c.id)))
-            .map((c: BetSlip) => {
-              const initRef = initialMap.get(String(c.id));
-              if (initRef) {
-                return {
-                  ...initRef,
-                  id: normalizeTicketIdPrefix(initRef.id),
-                  ticketNumber: normalizeTicketIdPrefix(initRef.ticketNumber || initRef.id),
-                  status: c.status || initRef.status,
-                };
-              }
-              return c;
-            });
-          const existingIds = new Set(updatedPersisted.map((c: BetSlip) => String(c.id)));
-          const missingDefaults = INITIAL_COUPONS.filter((c) => {
-            const normId = normalizeTicketIdPrefix(c.id);
-            return !existingIds.has(normId) && !deletedSet.has(normId);
-          });
-          merged.coupons = [...missingDefaults, ...updatedPersisted];
+            .filter((c: BetSlip) => !deletedSet.has(String(c.id)));
+        } else {
+          merged.coupons = [];
         }
         // S'assurer que les championnats et équipes Football pré-inclus (avec logos au hasard) sont toujours présents
         if (Array.isArray(persistedState?.customLeagues)) {

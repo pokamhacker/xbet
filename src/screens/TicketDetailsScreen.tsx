@@ -27,12 +27,13 @@ import * as Haptics from 'expo-haptics';
 import { useNavigation } from '@react-navigation/native';
 
 // Stores & types
-import { useBetStore } from '../store/useBetStore';
+import { useBetStore, isLegacyDefaultCoupon } from '../store/useBetStore';
 import { useCouponStore } from '../store/couponStore';
 import { useThemeStore } from '../stores/themeStore';
 import { BetSlip, MatchEvent } from '../types/bet';
 import { resolveMatchNavigationTarget } from '../data/mockData';
 import { resolveTeamLogo } from '../data/sportsCatalog';
+import { footballLogoRegistry } from '../services/footballLogoRegistry';
 import {
   adaptEventResultToPrediction,
   normalizeBetSelectionLabel,
@@ -248,19 +249,24 @@ export default function TicketDetailsScreen({
   }, [isScoreModalVisible, isMoreModalVisible]);
 
   const currentCoupon: BetSlip = useMemo(() => {
+    const validCoupons = (coupons || []).filter((c) => !isLegacyDefaultCoupon(c));
     const targetId = couponId || passedCoupon?.id || (passedCoupon as any)?.ticketNumber;
     if (targetId) {
-      const found = coupons.find(
+      const found = validCoupons.find(
         (c) =>
           String(c.id) === String(targetId) ||
           String((c as any).ticketNumber) === String(targetId)
       );
       if (found) return found;
     }
-    if (passedCoupon && (passedCoupon.id || (passedCoupon as any).ticketNumber)) {
+    if (
+      passedCoupon &&
+      !isLegacyDefaultCoupon(passedCoupon) &&
+      (passedCoupon.id || (passedCoupon as any).ticketNumber)
+    ) {
       return passedCoupon;
     }
-    return coupons[0] || ({} as BetSlip);
+    return validCoupons[0] || ({} as BetSlip);
   }, [coupons, couponId, passedCoupon]);
 
   // Statuts normalisés
@@ -433,20 +439,22 @@ export default function TicketDetailsScreen({
       const rawAwayLogo =
         typeof ev.awayTeam === 'object' ? (ev.awayTeam as any)?.logo : undefined;
       const homeLogo =
-        resolveTeamLogo(homeName) ||
         (rawHomeLogo &&
-          (rawHomeLogo.startsWith('http://') || rawHomeLogo.startsWith('https://') || rawHomeLogo.startsWith('crest:')) &&
+          (rawHomeLogo.startsWith('http://') || rawHomeLogo.startsWith('https://')) &&
           !rawHomeLogo.includes('ui-avatars.com')
           ? rawHomeLogo
           : undefined) ||
+        footballLogoRegistry.resolveOfficialTeamLogo(homeName) ||
+        resolveTeamLogo(homeName) ||
         rawHomeLogo;
       const awayLogo =
-        resolveTeamLogo(awayName) ||
         (rawAwayLogo &&
-          (rawAwayLogo.startsWith('http://') || rawAwayLogo.startsWith('https://') || rawAwayLogo.startsWith('crest:')) &&
+          (rawAwayLogo.startsWith('http://') || rawAwayLogo.startsWith('https://')) &&
           !rawAwayLogo.includes('ui-avatars.com')
           ? rawAwayLogo
           : undefined) ||
+        footballLogoRegistry.resolveOfficialTeamLogo(awayName) ||
+        resolveTeamLogo(awayName) ||
         rawAwayLogo;
 
       // Chaque événement conserve son propre statut individuel (Accepté / Perdu / Gain)
@@ -1022,6 +1030,10 @@ export default function TicketDetailsScreen({
       sport: ev.sport || 'Football',
       league: ev.league,
       date: ev.date,
+      rawDate: ev.rawDate,
+      startDate: ev.startDate,
+      matchDate: ev.matchDate,
+      matchTime: ev.matchTime,
       roundCode: ev.roundCode,
       homeTeam: { name: ev.homeTeam, logo: ev.homeLogo },
       awayTeam: { name: ev.awayTeam, logo: ev.awayLogo },

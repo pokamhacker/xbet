@@ -9,6 +9,7 @@ import authRoutes from './routes/authRoutes';
 import adminRoutes from './routes/adminRoutes';
 import betRoutes from './routes/betRoutes';
 import footballRoutes from './routes/footballRoutes';
+import { footballBackendService } from './services/footballBackendService';
 import { getAdminWebHtml } from './views/adminWebPanel';
 
 dotenv.config();
@@ -89,6 +90,18 @@ server.listen(PORT, '0.0.0.0', () => {
   try {
     getSqliteDb();
     console.log('[Database] Connexion et synchronisation SQLite établies avec succès.');
+
+    // 6b. Pré-chauffage léger non bloquant du catalogue football (API-Football V3 si clé présente, sinon Mode Gratuit Ouvert)
+    footballBackendService
+      .syncAllLeagues(false)
+      .then((res) => {
+        if (res.synced) {
+          console.log(`[Football] Catalogue synchronisé : ${res.totalLeagues} championnats en cache SQLite.`);
+        }
+      })
+      .catch((err: any) => {
+        console.warn('[Football] Pré-chauffage catalogue reporté :', err?.message || err);
+      });
   } catch (err: any) {
     console.error('[Database] Erreur critique lors de l’initialisation de SQLite :', err.message);
   }

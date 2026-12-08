@@ -235,3 +235,41 @@ export async function getMe(req: AuthenticatedRequest, res: Response): Promise<v
     },
   });
 }
+
+/**
+ * Met à jour le solde de l'utilisateur authentifié (après gain, vente/cashout, dépôt ou mise)
+ * Route : POST /api/auth/balance ou PUT /api/auth/balance
+ */
+export async function updateMyBalance(req: AuthenticatedRequest, res: Response): Promise<void> {
+  try {
+    if (!req.user) {
+      res.status(401).json({ success: false, error: 'Non authentifié.' });
+      return;
+    }
+
+    const rawBalance = req.body?.balance ?? req.body?.newBalance;
+    const parsedBalance = Number(rawBalance);
+    if (!Number.isFinite(parsedBalance) || parsedBalance < 0) {
+      res.status(400).json({
+        success: false,
+        error: 'Montant de solde invalide.',
+      });
+      return;
+    }
+
+    const roundedBalance = Math.round(parsedBalance * 100) / 100;
+    req.user.balance = roundedBalance;
+    await req.user.save();
+
+    res.status(200).json({
+      success: true,
+      balance: req.user.balance,
+    });
+  } catch (error) {
+    console.error('[AuthController] Erreur mise à jour du solde utilisateur :', error);
+    res.status(500).json({
+      success: false,
+      error: 'Erreur interne lors de la mise à jour du solde.',
+    });
+  }
+}

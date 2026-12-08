@@ -1,14 +1,40 @@
 /**
- * Service API-Football (api-sports.io / v3.football.api-sports.io)
- * Intégration complète pour le chargement des championnats, équipes, matchs en direct et cotes.
+ * Service Client API-Football V3 (via proxy backend sécurisé /api/football)
+ * - Aucune clé API-Football exposée dans le bundle mobile/web (sécurité maximale)
+ * - Cache persistant à 2 niveaux (Mémoire + AsyncStorage) pour ne jamais relancer toutes les requêtes au démarrage
+ * - Exploitation complète des endpoints : /status, /seasons, /countries, /leagues, /teams, /fixtures, /odds, /sync
+ * - Enregistrement automatique des logos officiels (league.logo, team.logo, country.flag) dans footballLogoRegistry
+ * - Rétrocompatibilité totale avec tous les modules existants de MY APP
  */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { MatchEvent } from '../types/bet';
-import { SPORTS_CATALOG, Competition, Team, resolveTeamLogo, resolveCompetitionLogo } from '../data/sportsCatalog';
+import {
+  SPORTS_CATALOG,
+  Competition,
+  Team,
+  resolveTeamLogo as resolveCatalogTeamLogo,
+  resolveCompetitionLogo as resolveCatalogCompetitionLogo,
+} from '../data/sportsCatalog';
+import { footballLogoRegistry } from './footballLogoRegistry';
+import {
+  getAllBundledSnapshotTeams,
+  getBundledSnapshotLeagues,
+  getBundledSnapshotTeamsForLeague,
+  hasBundledOpenSnapshot,
+} from '../data/openCatalogSnapshot';
+import {
+  FootballContinent,
+  compareCountryDisplayOrder,
+  getFrenchCountryName,
+  inferDivisionTier,
+  isWomenCompetition,
+  normalizeGeoKey,
+  resolveCompetitionContinent,
+} from '../utils/footballGeo';
 
 // ---------------------------------------------------------------------------
-// 1. Interfaces API-Football v3
+// 1. Interfaces API-Football V3
 // ---------------------------------------------------------------------------
 
 export interface ApiFootballResponse<T> {
@@ -23,11 +49,19 @@ export interface ApiFootballResponse<T> {
   response: T[];
 }
 
+export interface ApiFootballLeagueSeason {
+  year: number;
+  start: string;
+  end: string;
+  current: boolean;
+  coverage: any;
+}
+
 export interface ApiFootballLeagueItem {
   league: {
     id: number;
     name: string;
-    type: 'League' | 'Cup';
+    type: 'League' | 'Cup' | string;
     logo: string;
   };
   country: {
@@ -35,13 +69,38 @@ export interface ApiFootballLeagueItem {
     code: string | null;
     flag: string | null;
   };
-  seasons: Array<{
-    year: number;
-    start: string;
-    end: string;
-    current: boolean;
-    coverage: any;
-  }>;
+  seasons: ApiFootballLeagueSeason[];
+  meta?: {
+    continent: FootballContinent;
+    countryNameFr: string;
+    isWomen: boolean;
+    isInternational: boolean;
+    divisionTier: number;
+    currentSeason: number | null;
+    latestSeason: number | null;
+    teamsCount: number;
+    teamsSyncedSeason: number | null;
+    teamsSyncedAt: string | null;
+  };
+}
+
+export interface ApiFootballCountryItem {
+  name: string;
+  code: string | null;
+  flag: string | null;
+  nameFr: string;
+  continent: FootballContinent;
+  leagueCount: number;
+}
+
+export interface ApiFootballCountryGroup {
+  country: string;
+  countryFr: string;
+  code: string | null;
+  flag: string | null;
+  continent: FootballContinent;
+  leagueCount: number;
+  leagues: ApiFootballLeagueItem[];
 }
 
 export interface ApiFootballTeamItem {
@@ -63,6 +122,10 @@ export interface ApiFootballTeamItem {
     surface: string | null;
     image: string | null;
   };
+  leagueContext?: {
+    leagueId: number;
+    season: number;
+  };
 }
 
 export interface ApiFootballFixtureItem {
@@ -82,8 +145,8 @@ export interface ApiFootballFixtureItem {
       city: string | null;
     };
     status: {
-      long: string; // "Match Finished", "First Half", "Not Started", etc.
-      short: string; // "FT", "1H", "2H", "NS", "LIVE", etc.
+      long: string;
+      short: string;
       elapsed: number | null;
     };
   };
@@ -138,30 +201,77 @@ export interface ApiFootballOddsItem {
   update: string;
   bookmakers: Array<{
     id: number;
-    name: string; // "1xBet", "Bet365", etc.
+    name: string;
     bets: Array<{
       id: number;
-      name: string; // "Match Winner", "Goals Over/Under", etc.
+      name: string;
       values: Array<{
-        value: string; // "Home", "Draw", "Away", "Over 2.5", etc.
-        odd: string; // "1.85"
+        value: string;
+        odd: string;
       }>;
     }>;
   }>;
 }
 
+export interface ApiFootballQuotaInfo {
+  dailyLimit: number | null;
+  dailyRemaining: number | null;
+  minuteLimit: number | null;
+  minuteRemaining: number | null;
+  resetAt: string | null;
+  resetSeconds: number | null;
+  updatedAt: string;
+}
+
+export interface ApiFootballLeaguesQuery {
+  id?: number;
+  name?: string;
+  country?: string;
+  code?: string;
+  season?: number;
+  team?: number;
+  type?: 'League' | 'Cup' | 'league' | 'cup' | string;
+  current?: boolean;
+  search?: string;
+  continent?: string;
+  women?: boolean;
+  refresh?: boolean;
+}
+
+export interface ApiFootballTeamsResult {
+  teams: ApiFootballTeamItem[];
+  season: number | null;
+  availableSeasons: number[];
+  fromCache: boolean;
+  pagesFetched: number;
+  planLimitation: string | null;
+}
+
 // ---------------------------------------------------------------------------
-// 2. Configuration & Constantes
+// 2. Configuration, Cache TTL & Constantes
 // ---------------------------------------------------------------------------
 
-const DEFAULT_BASE_URL = 'https://v3.football.api-sports.io';
-const CACHE_EXPIRY_MS = 10 * 60 * 1000; // 10 minutes pour ligues & équipes
-const LIVE_CACHE_EXPIRY_MS = 30 * 1000; // 30 secondes pour les matchs en direct
+const DEFAULT_BACKEND_URL = 'https://xbet-backend.onrender.com';
 
-// Liste des Ligues Majeures populaires prioritaires avec leurs IDs officiels API-Sports
+const LEAGUES_CACHE_TTL_MS = 12 * 60 * 60 * 1000; // 12 heures (évite de relancer au démarrage)
+const SEASONS_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 heures
+const COUNTRIES_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 heures
+const TEAMS_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 heures
+const LIVE_CACHE_EXPIRY_MS = 30 * 1000; // 30 secondes
+const UPCOMING_CACHE_EXPIRY_MS = 5 * 60 * 1000; // 5 minutes
+const ODDS_CACHE_EXPIRY_MS = 2 * 60 * 1000; // 2 minutes
+
+const STORAGE_PREFIX = 'myapp_apifb_v3_';
+const STORAGE_LEAGUES_KEY = `${STORAGE_PREFIX}leagues_all`;
+const STORAGE_SEASONS_KEY = `${STORAGE_PREFIX}seasons`;
+const STORAGE_COUNTRIES_KEY = `${STORAGE_PREFIX}countries`;
+const STORAGE_TEAMS_PREFIX = `${STORAGE_PREFIX}teams_`;
+
+// Liste des IDs de championnats majeurs (conservée pour rétrocompatibilité)
 export const POPULAR_LEAGUE_IDS = [
   2,   // UEFA Champions League
   3,   // UEFA Europa League
+  848, // UEFA Conference League
   39,  // Premier League (Angleterre)
   140, // La Liga (Espagne)
   135, // Serie A (Italie)
@@ -179,163 +289,789 @@ export const POPULAR_LEAGUE_IDS = [
   79,  // 2. Bundesliga (Allemagne)
   1,   // FIFA World Cup
   4,   // Euro Championship
+  6,   // Africa Cup of Nations
+  12,  // CAF Champions League
 ];
 
+function resolveBackendBaseUrl(): string {
+  const fromEnv =
+    (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_API_URL) ||
+    (typeof process !== 'undefined' && process.env?.API_URL) ||
+    DEFAULT_BACKEND_URL;
+  return String(fromEnv || DEFAULT_BACKEND_URL).replace(/\/+$/, '');
+}
+
 // ---------------------------------------------------------------------------
-// 3. Classe du Service API-Football
+// 3. Classe Client API-Football V3 (Sécurisée via Backend Proxy + Cache Persistant)
 // ---------------------------------------------------------------------------
 
 class ApiFootballService {
-  private apiKey: string = '';
-  private baseUrl: string = DEFAULT_BASE_URL;
-  private memoryCache: Map<string, { timestamp: number; data: any }> = new Map();
+  private backendBaseUrl: string = resolveBackendBaseUrl();
+  private serverHasApiKey: boolean = false;
+  private lastQuota: ApiFootballQuotaInfo | null = null;
+  private memoryCache = new Map<string, { timestamp: number; data: any }>();
+  private inFlight = new Map<string, Promise<any>>();
+  private hydrated = false;
 
   constructor() {
-    this.initCredentials();
+    this.backendBaseUrl = resolveBackendBaseUrl();
   }
 
   /**
-   * Initialise les identifiants depuis les variables d'environnement
+   * Définir l'URL du backend proxy si nécessaire (tests ou environnement local).
    */
-  private initCredentials() {
-    try {
-      const key =
-        (typeof process !== 'undefined' && process.env?.API_FOOTBALL_KEY) ||
-        (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_API_FOOTBALL_KEY) ||
-        '';
+  public setBackendUrl(url: string): void {
+    this.backendBaseUrl = url.replace(/\/+$/, '');
+  }
 
-      const url =
-        (typeof process !== 'undefined' && process.env?.API_FOOTBALL_BASE_URL) ||
-        (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_API_FOOTBALL_BASE_URL) ||
-        DEFAULT_BASE_URL;
-
-      this.apiKey = key;
-      this.baseUrl = url.replace(/\/$/, '');
-    } catch (e) {
-      this.baseUrl = DEFAULT_BASE_URL;
-    }
+  public getBackendUrl(): string {
+    return this.backendBaseUrl;
   }
 
   /**
-   * Définit dynamiquement la clé API (ex: saisie dans les paramètres de l'application)
+   * Conservation rétrocompatible : la clé API-Football doit rester exclusivement côté serveur (.env / Render).
+   * Cette méthode ne stocke plus la clé en clair dans le code client.
    */
-  public setApiKey(key: string) {
-    this.apiKey = key.trim();
-    if (typeof AsyncStorage !== 'undefined') {
-      AsyncStorage.setItem('xbet_api_football_key', this.apiKey).catch(() => {});
-    }
+  public setApiKey(_key: string): void {
+    // Sécurité : la clé API-Football est gérée strictement par le serveur proxy (/api/football).
   }
 
   /**
-   * Récupère la clé API active
+   * Ne retourne jamais de clé secrète côté client.
    */
   public getApiKey(): string {
-    return this.apiKey;
+    return '';
   }
 
   /**
-   * Vérifie si une clé API est configurée
+   * Indique si le proxy serveur API-Football V3 est connecté et authentifié.
    */
   public hasApiKey(): boolean {
-    return Boolean(this.apiKey && this.apiKey !== 'ta_cle_api_football_ici' && this.apiKey !== 'your_api_sports_key_here');
+    return this.serverHasApiKey;
+  }
+
+  public getQuota(): ApiFootballQuotaInfo | null {
+    return this.lastQuota ? { ...this.lastQuota } : null;
+  }
+
+  // -------------------------------------------------------------------------
+  // Persistance AsyncStorage sécurisée (React Native + Web + Node)
+  // -------------------------------------------------------------------------
+
+  private async readPersistentCache<T>(storageKey: string, ttlMs: number): Promise<{ data: T; fresh: boolean } | null> {
+    try {
+      if (typeof AsyncStorage?.getItem !== 'function') return null;
+      const raw = await AsyncStorage.getItem(storageKey);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as { timestamp: number; data: T };
+      if (!parsed || parsed.data === undefined) return null;
+      const fresh = Date.now() - Number(parsed.timestamp || 0) < ttlMs;
+      return { data: parsed.data, fresh };
+    } catch {
+      return null;
+    }
+  }
+
+  private async writePersistentCache<T>(storageKey: string, data: T): Promise<void> {
+    try {
+      if (typeof AsyncStorage?.setItem !== 'function') return;
+      await AsyncStorage.setItem(storageKey, JSON.stringify({ timestamp: Date.now(), data }));
+    } catch {
+      // Ignore quota AsyncStorage ou environnement sans storage
+    }
   }
 
   /**
-   * Effectue un appel générique à l'API-Football avec mise en cache
+   * Hydrate le registre de logos depuis le cache persistant AsyncStorage au démarrage (0 requête API).
    */
-  private async fetchFromApi<T>(endpoint: string, params: Record<string, string | number | boolean> = {}, cacheTtl: number = CACHE_EXPIRY_MS): Promise<T[]> {
+  public async hydrateCache(): Promise<void> {
+    if (this.hydrated) return;
+    this.hydrated = true;
+
+    try {
+      // Enregistrer immédiatement les logos du snapshot ouvert embarqué (0 appel réseau)
+      if (hasBundledOpenSnapshot()) {
+        footballLogoRegistry.registerLeagues(getBundledSnapshotLeagues());
+        footballLogoRegistry.registerTeams(getAllBundledSnapshotTeams());
+      }
+
+      const cachedLeagues = await this.readPersistentCache<ApiFootballLeagueItem[]>(
+        STORAGE_LEAGUES_KEY,
+        LEAGUES_CACHE_TTL_MS
+      );
+      if (cachedLeagues?.data && Array.isArray(cachedLeagues.data) && cachedLeagues.data.length > 0) {
+        this.memoryCache.set('leagues_all', {
+          timestamp: cachedLeagues.fresh ? Date.now() : 0,
+          data: cachedLeagues.data,
+        });
+        footballLogoRegistry.registerLeagues(cachedLeagues.data);
+      }
+
+      const cachedCountries = await this.readPersistentCache<ApiFootballCountryItem[]>(
+        STORAGE_COUNTRIES_KEY,
+        COUNTRIES_CACHE_TTL_MS
+      );
+      if (cachedCountries?.data && Array.isArray(cachedCountries.data)) {
+        for (const c of cachedCountries.data) {
+          footballLogoRegistry.registerCountryFlag(c.name, c.flag, c.code);
+        }
+      }
+    } catch {
+      // Silencieux
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Appel HTTP générique vers le Proxy Backend /api/football/*
+  // -------------------------------------------------------------------------
+
+  private async fetchFromProxy<T>(
+    path: string,
+    params: Record<string, string | number | boolean | undefined> = {},
+    options: { method?: 'GET' | 'POST'; body?: any; timeoutMs?: number } = {}
+  ): Promise<T> {
     const query = new URLSearchParams();
-    Object.entries(params).forEach(([key, val]) => {
-      if (val !== undefined && val !== null) {
-        query.append(key, String(val));
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') {
+        query.append(k, String(v));
       }
     });
+    const qs = query.toString();
+    const url = `${this.backendBaseUrl}/api/football${path}${qs ? `?${qs}` : ''}`;
+    const method = options.method || 'GET';
+    const inflightKey = method === 'GET' ? url : `${method}:${url}:${JSON.stringify(options.body || {})}`;
 
-    const queryString = query.toString();
-    const url = `${this.baseUrl}/${endpoint}${queryString ? `?${queryString}` : ''}`;
-    const cacheKey = `api_football_${endpoint}_${queryString}`;
-
-    // 1. Vérification dans le cache mémoire
-    const cached = this.memoryCache.get(cacheKey);
-    const now = Date.now();
-    if (cached && now - cached.timestamp < cacheTtl) {
-      return cached.data as T[];
+    if (method === 'GET' && this.inFlight.has(inflightKey)) {
+      return this.inFlight.get(inflightKey)!;
     }
 
-    // 2. Si pas de clé configurée, lever une exception pour basculer vers les fallbacks
-    if (!this.hasApiKey()) {
-      throw new Error("Clé API-Football non configurée ou en attente d'activation.");
+    const run = (async (): Promise<T> => {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : undefined;
+      const timeoutMs = options.timeoutMs ?? 20000;
+      const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : undefined;
+
+      try {
+        const res = await fetch(url, {
+          method,
+          headers: {
+            Accept: 'application/json',
+            ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+          },
+          body: options.body ? JSON.stringify(options.body) : undefined,
+          signal: controller?.signal,
+        });
+
+        if (!res.ok) {
+          throw new Error(`Erreur proxy API-Football (${res.status} ${res.statusText})`);
+        }
+
+        const json = await res.json();
+        if (json?.quota) {
+          this.lastQuota = json.quota;
+        }
+        if (typeof json?.hasApiKey === 'boolean') {
+          this.serverHasApiKey = json.hasApiKey;
+        }
+        if (json?.success === false) {
+          throw new Error(json.error || json.message || 'Erreur proxy API-Football');
+        }
+        return json as T;
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    })();
+
+    if (method === 'GET') {
+      this.inFlight.set(inflightKey, run);
+    }
+    try {
+      return await run;
+    } finally {
+      if (method === 'GET') {
+        this.inFlight.delete(inflightKey);
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // 4. Endpoints Complets API-Football V3 (via Proxy + Cache)
+  // -------------------------------------------------------------------------
+
+  /**
+   * Vérifie le statut du compte API-Football V3, les quotas et les statistiques du catalogue SQLite
+   */
+  public async checkAccountStatus(refresh: boolean = false): Promise<{
+    requests: { current: number; limit_day: number };
+    subscription: string;
+    quota?: ApiFootballQuotaInfo | null;
+    catalog?: any;
+    hasApiKey?: boolean;
+  }> {
+    try {
+      const json = await this.fetchFromProxy<any>('/status', refresh ? { refresh: 'true' } : {});
+      this.serverHasApiKey = Boolean(json.hasApiKey);
+      const status = json.status || {};
+      return {
+        requests: status.requests || { current: 0, limit_day: 100 },
+        subscription: typeof status.subscription === 'string' ? status.subscription : status.subscription?.plan || 'Non connecté',
+        quota: status.quota || null,
+        catalog: json.catalog || null,
+        hasApiKey: Boolean(json.hasApiKey),
+      };
+    } catch {
+      return {
+        requests: { current: 0, limit_day: 100 },
+        subscription: 'Hors ligne (cache local)',
+        quota: this.lastQuota,
+        hasApiKey: false,
+      };
+    }
+  }
+
+  /**
+   * Récupère toutes les saisons disponibles via GET /leagues/seasons
+   */
+  public async getSeasons(refresh: boolean = false): Promise<number[]> {
+    const mem = this.memoryCache.get('seasons');
+    if (!refresh && mem && Date.now() - mem.timestamp < SEASONS_CACHE_TTL_MS) {
+      return mem.data as number[];
+    }
+
+    if (!refresh) {
+      const persisted = await this.readPersistentCache<number[]>(STORAGE_SEASONS_KEY, SEASONS_CACHE_TTL_MS);
+      if (persisted?.fresh && persisted.data.length > 0) {
+        this.memoryCache.set('seasons', { timestamp: Date.now(), data: persisted.data });
+        return persisted.data;
+      }
     }
 
     try {
-      const response = await fetch(url, {
-        method: 'GET',
-        headers: {
-          'x-apisports-key': this.apiKey,
-          'x-rapidapi-key': this.apiKey, // support alternatif pour les abonnements RapidAPI
-          'Accept': 'application/json',
-        },
+      const json = await this.fetchFromProxy<{ data: number[] }>('/seasons', refresh ? { refresh: 'true' } : {});
+      const seasons = Array.isArray(json.data) ? json.data : [];
+      if (seasons.length > 0) {
+        this.memoryCache.set('seasons', { timestamp: Date.now(), data: seasons });
+        void this.writePersistentCache(STORAGE_SEASONS_KEY, seasons);
+        return seasons;
+      }
+    } catch {
+      // Fallback cache expiré ou saisons par défaut
+    }
+
+    const stale = await this.readPersistentCache<number[]>(STORAGE_SEASONS_KEY, Number.MAX_SAFE_INTEGER);
+    if (stale?.data && stale.data.length > 0) return stale.data;
+    const yr = new Date().getFullYear();
+    return [yr, yr - 1, yr - 2, yr - 3];
+  }
+
+  /**
+   * Récupère la liste des pays couverts avec leurs drapeaux officiels (country.flag)
+   */
+  public async getCountries(refresh: boolean = false): Promise<ApiFootballCountryItem[]> {
+    const mem = this.memoryCache.get('countries');
+    if (!refresh && mem && Date.now() - mem.timestamp < COUNTRIES_CACHE_TTL_MS) {
+      return mem.data as ApiFootballCountryItem[];
+    }
+
+    if (!refresh) {
+      const persisted = await this.readPersistentCache<ApiFootballCountryItem[]>(
+        STORAGE_COUNTRIES_KEY,
+        COUNTRIES_CACHE_TTL_MS
+      );
+      if (persisted?.fresh && persisted.data.length > 0) {
+        this.memoryCache.set('countries', { timestamp: Date.now(), data: persisted.data });
+        for (const c of persisted.data) {
+          footballLogoRegistry.registerCountryFlag(c.name, c.flag, c.code);
+        }
+        return persisted.data;
+      }
+    }
+
+    try {
+      const json = await this.fetchFromProxy<{ data: ApiFootballCountryItem[] }>(
+        '/countries',
+        refresh ? { refresh: 'true' } : {}
+      );
+      const countries = Array.isArray(json.data) ? json.data : [];
+      if (countries.length > 0) {
+        this.memoryCache.set('countries', { timestamp: Date.now(), data: countries });
+        for (const c of countries) {
+          footballLogoRegistry.registerCountryFlag(c.name, c.flag, c.code);
+        }
+        void this.writePersistentCache(STORAGE_COUNTRIES_KEY, countries);
+        return countries;
+      }
+    } catch {
+      // Fallback ci-dessous
+    }
+
+    const stale = await this.readPersistentCache<ApiFootballCountryItem[]>(
+      STORAGE_COUNTRIES_KEY,
+      Number.MAX_SAFE_INTEGER
+    );
+    return stale?.data || [];
+  }
+
+  /**
+   * Filtre localement un catalogue de championnats déjà en cache selon les paramètres API-Football V3
+   */
+  private filterLeaguesLocally(
+    leagues: ApiFootballLeagueItem[],
+    params: ApiFootballLeaguesQuery
+  ): ApiFootballLeagueItem[] {
+    let list = leagues;
+    if (params.id !== undefined) {
+      list = list.filter((l) => l.league.id === Number(params.id));
+    }
+    if (params.name) {
+      const n = normalizeGeoKey(params.name);
+      list = list.filter((l) => normalizeGeoKey(l.league.name) === n);
+    }
+    if (params.country) {
+      const c = normalizeGeoKey(params.country);
+      list = list.filter(
+        (l) =>
+          normalizeGeoKey(l.country.name) === c ||
+          normalizeGeoKey(l.meta?.countryNameFr || getFrenchCountryName(l.country.name)) === c
+      );
+    }
+    if (params.code) {
+      const codeUp = params.code.trim().toUpperCase();
+      list = list.filter((l) => (l.country.code || '').toUpperCase() === codeUp);
+    }
+    if (params.type) {
+      const tLow = params.type.toLowerCase();
+      list = list.filter((l) => (l.league.type || '').toLowerCase() === tLow);
+    }
+    if (params.season !== undefined) {
+      const yr = Number(params.season);
+      list = list.filter((l) => Array.isArray(l.seasons) && l.seasons.some((s) => Number(s.year) === yr));
+    }
+    if (params.current !== undefined) {
+      list = list.filter((l) => {
+        const hasCurr = Array.isArray(l.seasons) && l.seasons.some((s) => Boolean(s.current));
+        return params.current ? hasCurr : !hasCurr;
       });
+    }
+    if (params.women !== undefined) {
+      list = list.filter((l) => {
+        const w = l.meta?.isWomen ?? isWomenCompetition(l.league.name);
+        return w === params.women;
+      });
+    }
+    if (params.continent) {
+      const contNorm = normalizeGeoKey(params.continent);
+      list = list.filter((l) => {
+        const c = normalizeGeoKey(
+          l.meta?.continent || resolveCompetitionContinent(l.country.name, l.league.name)
+        );
+        if (contNorm === 'amerique' || contNorm === 'america') return c.includes('amerique');
+        return c === contNorm;
+      });
+    }
+    if (params.search && params.search.trim()) {
+      const q = normalizeGeoKey(params.search);
+      list = list.filter(
+        (l) =>
+          normalizeGeoKey(l.league.name).includes(q) ||
+          normalizeGeoKey(l.country.name).includes(q) ||
+          normalizeGeoKey(l.meta?.countryNameFr || getFrenchCountryName(l.country.name)).includes(q)
+      );
+    }
+    return list;
+  }
 
-      if (!response.ok) {
-        throw new Error(`Erreur HTTP API-Football : ${response.status} ${response.statusText}`);
+  /**
+   * Récupère l'ensemble du catalogue des championnats API-Football V3 (sans limite artificielle).
+   * Supporte : season, country, id, name, search, current, type, continent, women, code, team.
+   */
+  public async getLeagues(params: ApiFootballLeaguesQuery = {}): Promise<ApiFootballLeagueItem[]> {
+    await this.hydrateCache();
+
+    const isUnfilteredAll =
+      !params.id &&
+      !params.name &&
+      !params.country &&
+      !params.code &&
+      !params.season &&
+      !params.team &&
+      !params.type &&
+      params.current === undefined &&
+      !params.search &&
+      !params.continent &&
+      params.women === undefined;
+
+    // 1. Si on a déjà le catalogue complet en cache mémoire frais, filtrer localement (0 requête!)
+    const allMem = this.memoryCache.get('leagues_all');
+    if (!params.refresh && !params.team && allMem && allMem.data?.length > 0 && Date.now() - allMem.timestamp < LEAGUES_CACHE_TTL_MS) {
+      const filtered = isUnfilteredAll ? allMem.data : this.filterLeaguesLocally(allMem.data, params);
+      if (filtered.length > 0 || isUnfilteredAll) {
+        return filtered;
+      }
+    }
+
+    // 2. Vérifier le cache persistant AsyncStorage si le cache mémoire est vide
+    if (!params.refresh && !params.team) {
+      const persisted = await this.readPersistentCache<ApiFootballLeagueItem[]>(
+        STORAGE_LEAGUES_KEY,
+        LEAGUES_CACHE_TTL_MS
+      );
+      if (persisted?.fresh && persisted.data.length > 0) {
+        this.memoryCache.set('leagues_all', { timestamp: Date.now(), data: persisted.data });
+        footballLogoRegistry.registerLeagues(persisted.data);
+        return isUnfilteredAll ? persisted.data : this.filterLeaguesLocally(persisted.data, params);
+      }
+    }
+
+    // 3. Requête vers le proxy backend sécurisé (/api/football/leagues)
+    try {
+      const queryParams: Record<string, any> = {};
+      if (params.id !== undefined) queryParams.id = params.id;
+      if (params.name) queryParams.name = params.name;
+      if (params.country) queryParams.country = params.country;
+      if (params.code) queryParams.code = params.code;
+      if (params.season !== undefined) queryParams.season = params.season;
+      if (params.team !== undefined) queryParams.team = params.team;
+      if (params.type) queryParams.type = params.type;
+      if (params.current !== undefined) queryParams.current = String(params.current);
+      if (params.search) queryParams.search = params.search;
+      if (params.continent) queryParams.continent = params.continent;
+      if (params.women !== undefined) queryParams.women = String(params.women);
+      if (params.refresh) queryParams.refresh = 'true';
+
+      const json = await this.fetchFromProxy<{ data: ApiFootballLeagueItem[] }>('/leagues', queryParams);
+      let leagues = Array.isArray(json.data) ? json.data : [];
+
+      // Si le serveur distant n'est pas encore redéployé et renvoie un repli plus restreint que le snapshot synchronisé
+      if (isUnfilteredAll && !this.serverHasApiKey && hasBundledOpenSnapshot()) {
+        const bundled = getBundledSnapshotLeagues();
+        if (leagues.length < bundled.length) {
+          leagues = bundled;
+        }
       }
 
-      const json: ApiFootballResponse<T> = await response.json();
+      if (leagues.length > 0) {
+        footballLogoRegistry.registerLeagues(leagues);
+        footballLogoRegistry.prefetchLogos(leagues.slice(0, 30).map((l) => l.league.logo));
 
-      // Vérifier les erreurs renvoyées par API-Football (ex: quota dépassé)
-      if (json.errors) {
-        // Notification silencieuse
+        if (isUnfilteredAll) {
+          this.memoryCache.set('leagues_all', { timestamp: Date.now(), data: leagues });
+          void this.writePersistentCache(STORAGE_LEAGUES_KEY, leagues);
+        }
+        return leagues;
+      }
+    } catch {
+      // Bascule propre vers le cache persistant même expiré, sinon fallback catalogue local
+    }
+
+    const stale = await this.readPersistentCache<ApiFootballLeagueItem[]>(
+      STORAGE_LEAGUES_KEY,
+      Number.MAX_SAFE_INTEGER
+    );
+    if (stale?.data && stale.data.length > 0) {
+      footballLogoRegistry.registerLeagues(stale.data);
+      return isUnfilteredAll ? stale.data : this.filterLeaguesLocally(stale.data, params);
+    }
+
+    // Repli riche : snapshot synchronisé réel (ESPN + TheSportsDB + Afrique) avant SPORTS_CATALOG
+    if (hasBundledOpenSnapshot()) {
+      const bundled = getBundledSnapshotLeagues();
+      footballLogoRegistry.registerLeagues(bundled);
+      return isUnfilteredAll ? bundled : this.filterLeaguesLocally(bundled, params);
+    }
+
+    const fallback = this.getLocalFallbackLeagues();
+    return isUnfilteredAll ? fallback : this.filterLeaguesLocally(fallback, params);
+  }
+
+  /**
+   * Retourne les championnats organisés dynamiquement par Pays (Angleterre, Espagne, France, Cameroun, ...)
+   */
+  public async getLeaguesGroupedByCountry(
+    params: ApiFootballLeaguesQuery = {}
+  ): Promise<ApiFootballCountryGroup[]> {
+    const leagues = await this.getLeagues(params);
+    const groups = new Map<string, ApiFootballCountryGroup>();
+
+    for (const item of leagues) {
+      const cName = item.country?.name || 'World';
+      let g = groups.get(cName);
+      if (!g) {
+        g = {
+          country: cName,
+          countryFr: item.meta?.countryNameFr || getFrenchCountryName(cName),
+          code: item.country?.code || null,
+          flag: item.country?.flag || footballLogoRegistry.resolveOfficialCountryFlag(cName, item.country?.code),
+          continent: resolveCompetitionContinent(cName, ''),
+          leagueCount: 0,
+          leagues: [],
+        };
+        groups.set(cName, g);
+      }
+      if (!g.flag && item.country?.flag) g.flag = item.country.flag;
+      g.leagues.push(item);
+    }
+
+    const result = Array.from(groups.values()).map((g) => {
+      g.leagues.sort((a, b) => {
+        const tierA = a.meta?.divisionTier ?? inferDivisionTier(a.league.name, a.league.type, a.league.id);
+        const tierB = b.meta?.divisionTier ?? inferDivisionTier(b.league.name, b.league.type, b.league.id);
+        if (tierA !== tierB) return tierA - tierB;
+        return a.league.name.localeCompare(b.league.name, 'fr');
+      });
+      g.leagueCount = g.leagues.length;
+      return g;
+    });
+
+    result.sort((a, b) => compareCountryDisplayOrder(a.country, b.country));
+    return result;
+  }
+
+  /**
+   * Récupère les détails complets d'un championnat + saisons + équipes
+   */
+  public async getLeagueDetails(leagueId: number, season?: number): Promise<any | null> {
+    try {
+      const json = await this.fetchFromProxy<{ data: any }>(
+        `/leagues/${leagueId}`,
+        season ? { season } : {}
+      );
+      if (json.data?.league) {
+        footballLogoRegistry.registerLeagues([json.data.league]);
+      }
+      if (Array.isArray(json.data?.teams)) {
+        footballLogoRegistry.registerTeams(json.data.teams);
+      }
+      return json.data || null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Récupère TOUTES les équipes d'un championnat pour sa saison (avec métadonnées complètes,
+   * pagination gérée côté serveur, cache persistant AsyncStorage et zéro doublon).
+   */
+  public async getTeamsDetailed(
+    leagueIdOrName: number | string,
+    options: { season?: number; national?: boolean; refresh?: boolean; countryHint?: string } = {}
+  ): Promise<ApiFootballTeamsResult> {
+    await this.hydrateCache();
+
+    const numericId = footballLogoRegistry.resolveApiLeagueId(
+      leagueIdOrName,
+      typeof leagueIdOrName === 'string' ? leagueIdOrName : undefined,
+      options.countryHint
+    );
+
+    if (!numericId) {
+      const local = this.getLocalFallbackTeams(leagueIdOrName);
+      return {
+        teams: local,
+        season: options.season ?? null,
+        availableSeasons: options.season ? [options.season] : [],
+        fromCache: true,
+        pagesFetched: 0,
+        planLimitation: null,
+      };
+    }
+
+    const seasonKey = options.season ? String(options.season) : 'auto';
+    const natKey = options.national !== undefined ? String(options.national) : 'all';
+    const memKey = `teams_${numericId}_${seasonKey}_${natKey}`;
+    const storageKey = `${STORAGE_TEAMS_PREFIX}${numericId}_${seasonKey}`;
+
+    // 1. Cache mémoire frais
+    if (!options.refresh) {
+      const mem = this.memoryCache.get(memKey);
+      if (mem && Date.now() - mem.timestamp < TEAMS_CACHE_TTL_MS) {
+        return mem.data as ApiFootballTeamsResult;
       }
 
-      const data = json.response || [];
+      // 2. Cache persistant AsyncStorage frais
+      const persisted = await this.readPersistentCache<ApiFootballTeamsResult>(storageKey, TEAMS_CACHE_TTL_MS);
+      if (persisted?.fresh && persisted.data?.teams?.length > 0) {
+        footballLogoRegistry.registerTeams(persisted.data.teams);
+        let teams = persisted.data.teams;
+        if (options.national !== undefined) {
+          teams = teams.filter((t) => Boolean(t.team.national) === options.national);
+        }
+        const out: ApiFootballTeamsResult = { ...persisted.data, teams, fromCache: true };
+        this.memoryCache.set(memKey, { timestamp: Date.now(), data: out });
+        return out;
+      }
+    }
 
-      // Sauvegarder dans le cache mémoire
-      this.memoryCache.set(cacheKey, { timestamp: now, data });
+    // 3. Requête via le proxy backend (/api/football/teams?league=ID&season=...)
+    try {
+      const queryParams: Record<string, any> = { league: numericId };
+      if (options.season !== undefined) queryParams.season = options.season;
+      if (options.national !== undefined) queryParams.national = String(options.national);
+      if (options.refresh) queryParams.refresh = 'true';
 
-      return data;
-    } catch (error: any) {
-      throw error;
+      const json = await this.fetchFromProxy<{
+        data: ApiFootballTeamItem[];
+        season?: number | null;
+        availableSeasons?: number[];
+        fromCache?: boolean;
+        pagesFetched?: number;
+        planLimitation?: string | null;
+      }>('/teams', queryParams);
+
+      const rawTeams = Array.isArray(json.data) ? json.data : [];
+
+      // Déduplication par team.id officiel API-Football
+      const dedupMap = new Map<number, ApiFootballTeamItem>();
+      for (const item of rawTeams) {
+        if (!item?.team?.id) continue;
+        dedupMap.set(Number(item.team.id), item);
+      }
+      const teams = Array.from(dedupMap.values());
+
+      if (teams.length > 0) {
+        footballLogoRegistry.registerTeams(teams);
+        footballLogoRegistry.prefetchLogos(teams.slice(0, 30).map((t) => t.team.logo));
+
+        const result: ApiFootballTeamsResult = {
+          teams,
+          season: json.season ?? options.season ?? null,
+          availableSeasons: Array.isArray(json.availableSeasons) ? json.availableSeasons : [],
+          fromCache: Boolean(json.fromCache),
+          pagesFetched: Number(json.pagesFetched) || 0,
+          planLimitation: json.planLimitation ?? null,
+        };
+
+        this.memoryCache.set(memKey, { timestamp: Date.now(), data: result });
+        if (options.national === undefined) {
+          void this.writePersistentCache(storageKey, result);
+        }
+        return result;
+      }
+
+      // Si le serveur a répondu 0 équipe ET avait une clé API active, respecter la vérité API (ne pas inventer d'équipes fictives)
+      if (this.serverHasApiKey) {
+        return {
+          teams: [],
+          season: json.season ?? options.season ?? null,
+          availableSeasons: Array.isArray(json.availableSeasons) ? json.availableSeasons : [],
+          fromCache: Boolean(json.fromCache),
+          pagesFetched: Number(json.pagesFetched) || 0,
+          planLimitation: json.planLimitation ?? null,
+        };
+      }
+    } catch {
+      // Bascule vers cache persistant même expiré avant fallback catalogue local
+    }
+
+    const stale = await this.readPersistentCache<ApiFootballTeamsResult>(storageKey, Number.MAX_SAFE_INTEGER);
+    if (stale?.data?.teams && stale.data.teams.length > 0) {
+      footballLogoRegistry.registerTeams(stale.data.teams);
+      let teams = stale.data.teams;
+      if (options.national !== undefined) {
+        teams = teams.filter((t) => Boolean(t.team.national) === options.national);
+      }
+      return { ...stale.data, teams, fromCache: true };
+    }
+
+    // Repli riche : équipes réelles du snapshot synchronisé (logos officiels PNG)
+    const snapTeams = getBundledSnapshotTeamsForLeague(numericId);
+    if (snapTeams && snapTeams.teams.length > 0) {
+      footballLogoRegistry.registerTeams(snapTeams.teams);
+      let teams = snapTeams.teams;
+      if (options.national !== undefined) {
+        teams = teams.filter((t) => Boolean(t.team.national) === options.national);
+      }
+      return {
+        teams,
+        season: snapTeams.season,
+        availableSeasons: [snapTeams.season],
+        fromCache: true,
+        pagesFetched: 0,
+        planLimitation: null,
+      };
+    }
+
+    const local = this.getLocalFallbackTeams(leagueIdOrName);
+    return {
+      teams: local,
+      season: options.season ?? null,
+      availableSeasons: options.season ? [options.season] : [],
+      fromCache: true,
+      pagesFetched: 0,
+      planLimitation: null,
+    };
+  }
+
+  /**
+   * Récupère les équipes d'un championnat (signature rétrocompatible).
+   * Ne force plus 2024 par défaut : laisse le serveur résoudre la saison courante réelle de la ligue si `season` est omis.
+   */
+  public async getTeams(leagueId: number | string, season?: number): Promise<ApiFootballTeamItem[]> {
+    const res = await this.getTeamsDetailed(leagueId, { season });
+    return res.teams;
+  }
+
+  /**
+   * Recherche globale d'équipes (clubs ou sélections) via le proxy backend
+   */
+  public async searchTeams(params: {
+    search?: string;
+    country?: string;
+    national?: boolean;
+    id?: number;
+  }): Promise<ApiFootballTeamItem[]> {
+    try {
+      const json = await this.fetchFromProxy<{ data: ApiFootballTeamItem[] }>('/teams', {
+        search: params.search,
+        country: params.country,
+        national: params.national !== undefined ? String(params.national) : undefined,
+        id: params.id,
+      });
+      const list = Array.isArray(json.data) ? json.data : [];
+      if (list.length > 0) {
+        footballLogoRegistry.registerTeams(list);
+      }
+      return list;
+    } catch {
+      return [];
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // 4. Endpoints Principaux
-  // ---------------------------------------------------------------------------
-
   /**
-   * Vérifie le statut du compte et les quotas restants
+   * Détails d'une équipe + toutes ses compétitions & saisons associées
    */
-  public async checkAccountStatus(): Promise<{ requests: { current: number; limit_day: number }; subscription: string }> {
+  public async getTeamDetails(teamId: number): Promise<any | null> {
     try {
-      const res = await this.fetchFromApi<any>('status', {}, 60 * 1000);
-      return res[0] || { requests: { current: 0, limit_day: 100 }, subscription: 'Free' };
-    } catch (e) {
-      return { requests: { current: 0, limit_day: 100 }, subscription: 'Non connecté' };
+      const json = await this.fetchFromProxy<{ data: any }>(`/teams/${teamId}`);
+      if (json.data?.team) {
+        footballLogoRegistry.registerTeams([json.data]);
+      }
+      return json.data || null;
+    } catch {
+      return null;
     }
   }
 
   /**
-   * Récupère la liste des championnats (leagues)
+   * Déclenche une synchronisation progressive côté serveur (non bloquante)
    */
-  public async getLeagues(params: { country?: string; season?: number; current?: boolean; id?: number } = {}): Promise<ApiFootballLeagueItem[]> {
+  public async triggerProgressiveSync(options?: {
+    maxRequests?: number;
+    countries?: string[];
+    leagueIds?: number[];
+    forceLeagues?: boolean;
+  }): Promise<any> {
     try {
-      return await this.fetchFromApi<ApiFootballLeagueItem>('leagues', params, CACHE_EXPIRY_MS);
-    } catch (e) {
-      // Fallback sur le catalogue local de l'application
-      return this.getLocalFallbackLeagues();
+      return await this.fetchFromProxy<any>('/sync', {}, { method: 'POST', body: options || {} });
+    } catch {
+      return null;
     }
   }
 
-  /**
-   * Récupère les équipes d'un championnat pour une saison donnée
-   */
-  public async getTeams(leagueId: number | string, season: number = 2024): Promise<ApiFootballTeamItem[]> {
+  public async getSyncStatus(): Promise<any | null> {
     try {
-      return await this.fetchFromApi<ApiFootballTeamItem>('teams', { league: leagueId, season }, CACHE_EXPIRY_MS);
-    } catch (e) {
-      // Fallback sur les équipes locales du championnat
-      return this.getLocalFallbackTeams(leagueId);
+      return await this.fetchFromProxy<any>('/sync/status');
+    } catch {
+      return null;
     }
   }
 
@@ -343,51 +1079,110 @@ class ApiFootballService {
    * Récupère les matchs en direct (Live Scores)
    */
   public async getLiveFixtures(leagueId?: number | string): Promise<ApiFootballFixtureItem[]> {
-    try {
-      const params: Record<string, any> = { live: 'all' };
-      if (leagueId) params.league = leagueId;
-      return await this.fetchFromApi<ApiFootballFixtureItem>('fixtures', params, LIVE_CACHE_EXPIRY_MS);
-    } catch (e) {
-      return this.getLocalFallbackLiveFixtures();
+    const cacheKey = `live_${leagueId || 'all'}`;
+    const mem = this.memoryCache.get(cacheKey);
+    if (mem && Date.now() - mem.timestamp < LIVE_CACHE_EXPIRY_MS) {
+      return mem.data as ApiFootballFixtureItem[];
     }
+
+    try {
+      const json = await this.fetchFromProxy<{ fixtures: ApiFootballFixtureItem[] }>(
+        '/fixtures/live',
+        leagueId ? { league: leagueId } : {}
+      );
+      const fixtures = Array.isArray(json.fixtures) ? json.fixtures : [];
+      if (fixtures.length > 0 || this.serverHasApiKey) {
+        this.registerFixtureLogos(fixtures);
+        this.memoryCache.set(cacheKey, { timestamp: Date.now(), data: fixtures });
+        return fixtures;
+      }
+    } catch {
+      // Fallback local
+    }
+
+    return this.getLocalFallbackLiveFixtures();
   }
 
   /**
    * Récupère les prochains matchs programmés
    */
-  public async getUpcomingFixtures(options: { league?: number | string; next?: number; date?: string } = {}): Promise<ApiFootballFixtureItem[]> {
-    try {
-      const params: Record<string, any> = {};
-      if (options.league) params.league = options.league;
-      if (options.next) params.next = options.next;
-      if (options.date) params.date = options.date;
-      if (!options.next && !options.date) params.next = 20;
-
-      return await this.fetchFromApi<ApiFootballFixtureItem>('fixtures', params, 5 * 60 * 1000);
-    } catch (e) {
-      return this.getLocalFallbackUpcomingFixtures();
+  public async getUpcomingFixtures(
+    options: { league?: number | string; next?: number; date?: string } = {}
+  ): Promise<ApiFootballFixtureItem[]> {
+    const cacheKey = `upcoming_${JSON.stringify(options)}`;
+    const mem = this.memoryCache.get(cacheKey);
+    if (mem && Date.now() - mem.timestamp < UPCOMING_CACHE_EXPIRY_MS) {
+      return mem.data as ApiFootballFixtureItem[];
     }
+
+    try {
+      const json = await this.fetchFromProxy<{ fixtures: ApiFootballFixtureItem[] }>('/fixtures/upcoming', {
+        league: options.league,
+        next: options.next ?? (!options.date ? 20 : undefined),
+        date: options.date,
+      });
+      const fixtures = Array.isArray(json.fixtures) ? json.fixtures : [];
+      if (fixtures.length > 0 || this.serverHasApiKey) {
+        this.registerFixtureLogos(fixtures);
+        this.memoryCache.set(cacheKey, { timestamp: Date.now(), data: fixtures });
+        return fixtures;
+      }
+    } catch {
+      // Fallback local
+    }
+
+    return this.getLocalFallbackUpcomingFixtures();
   }
 
   /**
-   * Récupère les cotes des bookmakers pour un match (ex: 1xBet, Bet365)
+   * Récupère les cotes des bookmakers pour un match
    */
   public async getOddsForFixture(fixtureId: number | string): Promise<ApiFootballOddsItem | null> {
+    const cacheKey = `odds_${fixtureId}`;
+    const mem = this.memoryCache.get(cacheKey);
+    if (mem && Date.now() - mem.timestamp < ODDS_CACHE_EXPIRY_MS) {
+      return mem.data as ApiFootballOddsItem | null;
+    }
+
     try {
-      const odds = await this.fetchFromApi<ApiFootballOddsItem>('odds', { fixture: fixtureId }, 2 * 60 * 1000);
-      return odds[0] || null;
-    } catch (e) {
+      const json = await this.fetchFromProxy<{ data: ApiFootballOddsItem | null }>(`/odds/${fixtureId}`);
+      const odds = json.data || null;
+      this.memoryCache.set(cacheKey, { timestamp: Date.now(), data: odds });
+      return odds;
+    } catch {
       return null;
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // 5. Mappeur vers le Modèle Interne de l'Application (MatchEvent)
-  // ---------------------------------------------------------------------------
+  private registerFixtureLogos(fixtures: ApiFootballFixtureItem[]): void {
+    const leaguesToReg: any[] = [];
+    const teamsToReg: any[] = [];
+    for (const f of fixtures) {
+      if (f?.league?.id && f?.league?.name) {
+        leaguesToReg.push({
+          league: { id: f.league.id, name: f.league.name, logo: f.league.logo },
+          country: { name: f.league.country, flag: f.league.flag },
+        });
+      }
+      if (f?.teams?.home?.id) {
+        teamsToReg.push({
+          team: { id: f.teams.home.id, name: f.teams.home.name, logo: f.teams.home.logo, national: false },
+        });
+      }
+      if (f?.teams?.away?.id) {
+        teamsToReg.push({
+          team: { id: f.teams.away.id, name: f.teams.away.name, logo: f.teams.away.logo, national: false },
+        });
+      }
+    }
+    if (leaguesToReg.length) footballLogoRegistry.registerLeagues(leaguesToReg);
+    if (teamsToReg.length) footballLogoRegistry.registerTeams(teamsToReg);
+  }
 
-  /**
-   * Convertit un match API-Football en MatchEvent prêt pour les coupons et détails
-   */
+  // -------------------------------------------------------------------------
+  // 5. Mappeur vers MatchEvent & Résolution des Logos Officiels
+  // -------------------------------------------------------------------------
+
   public convertFixtureToMatchEvent(fixture: ApiFootballFixtureItem, customOdd?: number): MatchEvent {
     const isLive = ['1H', '2H', 'HT', 'ET', 'P', 'LIVE', 'BT'].includes(fixture.fixture.status.short);
     const isFinished = ['FT', 'AET', 'PEN'].includes(fixture.fixture.status.short);
@@ -395,11 +1190,8 @@ class ApiFootballService {
     const homeScore = fixture.goals.home ?? 0;
     const awayScore = fixture.goals.away ?? 0;
     const actualScore = `${homeScore}-${awayScore}`;
-
-    // Calcul ou estimation de cote
     const odd = customOdd || this.estimateMatchOdds(fixture);
 
-    // Formatage de la date en "JJ.MM.AAAA (HH:MM)"
     const matchDate = new Date(fixture.fixture.date);
     const day = String(matchDate.getDate()).padStart(2, '0');
     const month = String(matchDate.getMonth() + 1).padStart(2, '0');
@@ -439,38 +1231,44 @@ class ApiFootballService {
     };
   }
 
-  /**
-   * Résout le logo officiel API-Football CDN d'un club par son nom ou ID
-   */
-  public resolveTeamLogo(nameOrId: string): string | null {
-    return resolveTeamLogo(nameOrId);
+  public resolveTeamLogo(nameOrId: string, isNational?: boolean): string | null {
+    return (
+      footballLogoRegistry.resolveOfficialTeamLogo(nameOrId, isNational) ||
+      resolveCatalogTeamLogo(nameOrId)
+    );
   }
 
-  /**
-   * Résout le logo officiel API-Football CDN d'un championnat par son nom ou ID
-   */
   public resolveLeagueLogo(nameOrId: string): string | null {
-    return resolveCompetitionLogo(nameOrId);
+    return (
+      footballLogoRegistry.resolveOfficialLeagueLogo(nameOrId) ||
+      resolveCatalogCompetitionLogo(nameOrId)
+    );
   }
 
-  /**
-   * Estime une cote réaliste basée sur les cibles
-   */
   private estimateMatchOdds(fixture: ApiFootballFixtureItem): number {
     const base = 1.65 + ((fixture.fixture.id % 200) / 100);
     return Math.round(base * 100) / 100;
   }
 
-  // ---------------------------------------------------------------------------
-  // 6. Données de Fallback Locales (Garantit 0 plantage hors-ligne ou sans clé)
-  // ---------------------------------------------------------------------------
+  public clearCache(): void {
+    this.memoryCache.clear();
+  }
+
+  // -------------------------------------------------------------------------
+  // 6. Données de Fallback Locales (uniquement hors ligne si aucun cache synced)
+  // -------------------------------------------------------------------------
 
   private getLocalFallbackLeagues(): ApiFootballLeagueItem[] {
     return SPORTS_CATALOG.filter((c: Competition) => c.sport === 'Football').map((comp: Competition, idx: number) => {
       const idMatch = comp.logo.match(/leagues\/(\d+)\.png/);
       const leagueId = idMatch
         ? parseInt(idMatch[1], 10)
-        : parseInt(comp.id.replace(/[^0-9]/g, ''), 10) || (100 + idx);
+        : footballLogoRegistry.resolveApiLeagueId(comp.id, comp.name, comp.country) ||
+          parseInt(comp.id.replace(/[^0-9]/g, ''), 10) ||
+          (10000 + idx);
+
+      const countryName = comp.country || 'World';
+      const currentYear = new Date().getFullYear();
 
       return {
         league: {
@@ -480,19 +1278,31 @@ class ApiFootballService {
           logo: comp.logo,
         },
         country: {
-          name: comp.country || 'International',
+          name: countryName,
           code: null,
-          flag: null,
+          flag: footballLogoRegistry.resolveOfficialCountryFlag(countryName),
         },
         seasons: [
           {
-            year: 2026,
-            start: '2026-08-01',
-            end: '2027-05-30',
+            year: currentYear,
+            start: `${currentYear}-08-01`,
+            end: `${currentYear + 1}-05-30`,
             current: true,
             coverage: {},
           },
         ],
+        meta: {
+          continent: resolveCompetitionContinent(countryName, comp.name),
+          countryNameFr: getFrenchCountryName(countryName),
+          isWomen: isWomenCompetition(comp.name),
+          isInternational: countryName.toLowerCase() === 'international' || countryName.toLowerCase() === 'world',
+          divisionTier: inferDivisionTier(comp.name, 'League', leagueId),
+          currentSeason: currentYear,
+          latestSeason: currentYear,
+          teamsCount: comp.teams?.length || 0,
+          teamsSyncedSeason: currentYear,
+          teamsSyncedAt: null,
+        },
       };
     });
   }
@@ -504,35 +1314,31 @@ class ApiFootballService {
         (c: Competition) =>
           c.sport === 'Football' &&
           (c.id.toLowerCase() === clean ||
-            c.id.toLowerCase().includes(clean) ||
             c.name.toLowerCase() === clean ||
-            c.name.toLowerCase().includes(clean) ||
-            c.logo.includes(`/${clean}.png`))
+            c.logo.includes(`/leagues/${clean}.png`))
       ) ||
       SPORTS_CATALOG.find(
         (c: Competition) =>
-          c.id.toLowerCase() === clean ||
-          c.id.toLowerCase().includes(clean) ||
-          c.name.toLowerCase() === clean ||
-          c.name.toLowerCase().includes(clean) ||
-          c.logo.includes(`/${clean}.png`)
+          c.sport === 'Football' &&
+          (c.id.toLowerCase().includes(clean) || c.name.toLowerCase().includes(clean))
       );
 
     if (found && found.teams) {
+      const isNationalLeague = found.category === 'national';
       return found.teams.map((t: Team, idx: number) => {
         const idMatch = t.logo.match(/teams\/(\d+)\.png/);
         const teamId = idMatch
           ? parseInt(idMatch[1], 10)
-          : parseInt(t.id.replace(/[^0-9]/g, ''), 10) || (500 + idx);
+          : parseInt(t.id.replace(/[^0-9]/g, ''), 10) || (50000 + idx);
 
         return {
           team: {
             id: teamId,
             name: t.name,
             code: t.shortName || null,
-            country: t.country || found.country || 'Europe',
-            founded: 1900,
-            national: false,
+            country: t.country || found.country || 'World',
+            founded: null,
+            national: isNationalLeague,
             logo: t.logo,
           },
         };
@@ -558,7 +1364,7 @@ class ApiFootballService {
         league: {
           id: 2,
           name: 'UEFA Champions League',
-          country: 'Europe',
+          country: 'World',
           logo: 'https://media.api-sports.io/football/leagues/2.png',
           flag: null,
           season: 2026,
@@ -600,7 +1406,7 @@ class ApiFootballService {
         league: {
           id: 2,
           name: 'UEFA Champions League',
-          country: 'Europe',
+          country: 'World',
           logo: 'https://media.api-sports.io/football/leagues/2.png',
           flag: null,
           season: 2026,
@@ -642,7 +1448,7 @@ class ApiFootballService {
         league: {
           id: 39,
           name: 'Premier League',
-          country: 'Angleterre',
+          country: 'England',
           logo: 'https://media.api-sports.io/football/leagues/39.png',
           flag: null,
           season: 2026,
@@ -690,7 +1496,7 @@ class ApiFootballService {
         league: {
           id: 140,
           name: 'La Liga',
-          country: 'Espagne',
+          country: 'Spain',
           logo: 'https://media.api-sports.io/football/leagues/140.png',
           flag: null,
           season: 2026,

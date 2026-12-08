@@ -123,10 +123,9 @@ export function getSocketClient(): Socket {
 
     // 4. Écoute des mises à jour de solde en direct
     socketInstance.on('BALANCE_UPDATED', (payload: { balance: number }) => {
-      const { currentUser, syncBalanceFromBetStore } = useAuthStore.getState();
+      const { currentUser, applyRemoteBalance } = useAuthStore.getState();
       if (currentUser?.id && typeof payload?.balance === 'number') {
-        syncBalanceFromBetStore(payload.balance);
-        useBetStore.getState().setBalance(payload.balance);
+        applyRemoteBalance(payload.balance);
       }
     });
 

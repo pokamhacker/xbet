@@ -5,6 +5,7 @@ import Svg, { Path } from 'react-native-svg';
 import { MatchEvent } from '../types/bet';
 import { Colors, Typography } from '../theme/theme';
 import { getTeamById } from '../data/sportsCatalog';
+import { footballLogoRegistry } from '../services/footballLogoRegistry';
 import { isNationalTeamEntity } from '../data/nationalTeams';
 import { useThemeStore } from '../stores/themeStore';
 import { MatchScoreView } from './MatchScoreView';
@@ -108,29 +109,33 @@ export const MatchEventCard: React.FC<MatchEventCardProps> = ({
 
   const competitionPill = !showLiveBadge ? getCompetitionPillLabel(event) : null;
 
-  // Récupération dynamique des logos des équipes (supportant maillots, silhouettes ou blasons officiels)
+  // Récupération dynamique des logos des équipes (priorité absolue au logo officiel API-Football)
   const homeRawLogo = event.homeTeam?.logo;
   const awayRawLogo = event.awayTeam?.logo;
   const homeCatalog = getTeamById(event.homeTeam?.name || '');
   const awayCatalog = getTeamById(event.awayTeam?.name || '');
   const homeIsNational = isNationalTeamEntity(event.homeTeam?.name, event.league, homeRawLogo);
   const awayIsNational = isNationalTeamEntity(event.awayTeam?.name, event.league, awayRawLogo);
+  const homeOfficial = footballLogoRegistry.resolveOfficialTeamLogo(event.homeTeam?.name, homeIsNational);
+  const awayOfficial = footballLogoRegistry.resolveOfficialTeamLogo(event.awayTeam?.name, awayIsNational);
 
   const homeLogoUri =
     (homeRawLogo && (homeRawLogo.startsWith('jersey:') || homeRawLogo === 'generic-player'))
-      ? (homeCatalog?.logo || homeRawLogo)
+      ? (homeOfficial || homeCatalog?.logo || homeRawLogo)
       : (homeIsNational && homeCatalog?.logo)
         ? homeCatalog.logo
         : (homeRawLogo && !homeRawLogo.includes('ui-avatars') ? homeRawLogo : null) ||
+          homeOfficial ||
           homeCatalog?.logo ||
           'generic-player';
 
   const awayLogoUri =
     (awayRawLogo && (awayRawLogo.startsWith('jersey:') || awayRawLogo === 'generic-player'))
-      ? (awayCatalog?.logo || awayRawLogo)
+      ? (awayOfficial || awayCatalog?.logo || awayRawLogo)
       : (awayIsNational && awayCatalog?.logo)
         ? awayCatalog.logo
         : (awayRawLogo && !awayRawLogo.includes('ui-avatars') ? awayRawLogo : null) ||
+          awayOfficial ||
           awayCatalog?.logo ||
           'generic-player';
 
