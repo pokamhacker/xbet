@@ -1234,7 +1234,7 @@ const extendedCompetitions: Competition[] = EXTENDED_LEAGUES_DATA.map((league) =
   })),
 }));
 
-// Conversion des 11 championnats FIFA / EA FC officiels
+// Conversion des championnats FIFA / EA FC officiels
 export const FC_FIFA_COMPETITIONS: Competition[] = FIFA_LEAGUES_LIST.map((fl) => {
   const isSuperligue =
     fl.id.includes('superligue') ||
@@ -1250,7 +1250,7 @@ export const FC_FIFA_COMPETITIONS: Competition[] = FIFA_LEAGUES_LIST.map((fl) =>
     sport: 'FIFA',
     country: isSuperligue ? 'Europe' : getFifaLeagueCountry(fl.flagType),
     continent: isSuperligue ? 'Europe' : getFifaLeagueContinent(fl.flagType),
-    logo: isSuperligue ? getFifaLeagueLogo('europe') : getFifaLeagueLogo(fl.flagType),
+    logo: isSuperligue ? getFifaLeagueLogo('europe', fl.id) : getFifaLeagueLogo(fl.flagType, fl.id),
     matchesCount: fl.matchesCount,
     isNew: fl.isNew,
     teams: teamsData.map((t) => ({

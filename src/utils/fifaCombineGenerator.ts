@@ -538,7 +538,7 @@ export function generateRandomFifaDraftEvent(params: {
     isManualPinned,
     leagueId: league.id,
     leagueName: league.name,
-    leagueLogo: getFifaLeagueLogo(league.flagType),
+    leagueLogo: getFifaLeagueLogo(league.flagType, league.id),
     leagueCategory: league.category,
     homeTeam: { name: home.name, logo: home.logo, shortName: home.shortName },
     awayTeam: { name: away.name, logo: away.logo, shortName: away.shortName },

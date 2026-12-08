@@ -32,6 +32,14 @@ export const FIFA_LEAGUES_LIST: FifaLeague[] = [
     matchesCount: 4,
   },
   {
+    id: 'fc25-3x3-europa-league',
+    name: 'FC 25. 3x3. Europa League',
+    category: 'FC 25',
+    flagType: 'europe',
+    matchesCount: 4,
+    isNew: true,
+  },
+  {
     id: 'fc26-england-championship',
     name: 'FC 26. England Championship',
     category: 'FC 26',
@@ -90,7 +98,17 @@ export const FIFA_LEAGUES_LIST: FifaLeague[] = [
   },
 ];
 
-export const getFifaLeagueLogo = (flagType: FifaLeague['flagType']): string => {
+export const getFifaLeagueLogo = (
+  flagType: FifaLeague['flagType'],
+  leagueIdOrName?: string
+): string => {
+  const hint = (leagueIdOrName || '').toLowerCase();
+  if (hint.includes('europa') || hint.includes('européenne') || hint.includes('european-league')) {
+    return 'https://media.api-sports.io/football/leagues/3.png';
+  }
+  if (hint.includes('conference') || hint.includes('conférence')) {
+    return 'https://media.api-sports.io/football/leagues/848.png';
+  }
   switch (flagType) {
     case 'england':
       return 'https://media.api-sports.io/football/leagues/39.png';

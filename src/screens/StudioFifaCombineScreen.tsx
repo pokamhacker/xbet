@@ -364,7 +364,7 @@ export default function StudioFifaCombineScreen({ navigation }: any) {
         ...ev,
         leagueId: league.id,
         leagueName: league.name,
-        leagueLogo: getFifaLeagueLogo(league.flagType),
+        leagueLogo: getFifaLeagueLogo(league.flagType, league.id),
         leagueCategory: league.category,
         homeTeam: { name: nextHome.name, logo: nextHome.logo, shortName: nextHome.shortName },
         awayTeam: { name: nextAway.name, logo: nextAway.logo, shortName: nextAway.shortName },
@@ -617,7 +617,7 @@ export default function StudioFifaCombineScreen({ navigation }: any) {
         >
           {FIFA_LEAGUES_LIST.map((fl) => {
             const isSel = ev.leagueId === fl.id || ev.leagueName === fl.name;
-            const logo = getFifaLeagueLogo(fl.flagType);
+            const logo = getFifaLeagueLogo(fl.flagType, fl.id);
             return (
               <TouchableOpacity
                 key={fl.id}

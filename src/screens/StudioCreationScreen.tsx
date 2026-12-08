@@ -1539,7 +1539,7 @@ export default function StudioCreationScreen({ navigation }: any) {
               {leagueCategory === 'fifa' &&
                 FIFA_LEAGUES_LIST.map((fl) => {
                   const isSelected = selectedLeague === fl.name || selectedLeagueId === fl.id;
-                  const logo = getFifaLeagueLogo(fl.flagType);
+                  const logo = getFifaLeagueLogo(fl.flagType, fl.id);
                   return (
                     <TouchableOpacity
                       key={fl.id}

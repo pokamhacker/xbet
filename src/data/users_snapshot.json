@@ -70,7 +70,7 @@
     "raw_password": "111",
     "allowed_features": "[\"studio_match\",\"studio_tv\",\"studio_mk\",\"game_crash\",\"game_apple\",\"game_royal_feast\",\"game_kamikaze\"]",
     "role": "USER",
-    "balance": 4952000,
+    "balance": 6546000,
     "is_blocked": 0,
     "blocked_reason": null,
     "bound_device_id": "dev_1796733087657_4ki5qu5",
