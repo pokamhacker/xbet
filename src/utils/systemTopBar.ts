@@ -115,10 +115,38 @@ export function syncWebTopSafeArea(
 
   if (document.body) {
     document.body.style.backgroundColor = normalizedColor;
-    // Supprimer toute ancienne couche fixe #ios-statusbar-top-guard qui déclenchait un voile/flou blanc sur iOS Safari/PWA
+    // Supprimer toute ancienne couche #ios-statusbar-top-guard (qui avait pointer-events: none)
     const staleGuard = document.getElementById('ios-statusbar-top-guard');
     if (staleGuard) {
       staleGuard.remove();
+    }
+
+    // Sur iOS Web (Safari / PWA), maintenir une ancre fixe hit-testable (pointer-events: auto, 16px max dans safe-area-top)
+    // afin que WebKit LocalFrameView::fixedContainerEdges détecte un bord fixe opaque et supprime le scroll-pocket flouté.
+    if (isIOSWeb()) {
+      document.documentElement.setAttribute('data-ios-web', '1');
+      let anchorEl = document.getElementById('ios-top-pocket-suppressor');
+      if (!anchorEl) {
+        anchorEl = document.createElement('div');
+        anchorEl.id = 'ios-top-pocket-suppressor';
+        anchorEl.setAttribute('aria-hidden', 'true');
+        anchorEl.style.position = 'fixed';
+        anchorEl.style.top = '0';
+        anchorEl.style.left = '0';
+        anchorEl.style.right = '0';
+        anchorEl.style.width = '100%';
+        anchorEl.style.height = 'min(env(safe-area-inset-top, 0px), 16px)';
+        anchorEl.style.zIndex = '500';
+        anchorEl.style.pointerEvents = 'auto';
+        anchorEl.style.opacity = '1';
+        const rootNode = document.getElementById('root');
+        if (rootNode && rootNode.parentNode === document.body) {
+          document.body.insertBefore(anchorEl, rootNode.nextSibling);
+        } else {
+          document.body.appendChild(anchorEl);
+        }
+      }
+      anchorEl.style.backgroundColor = normalizedColor;
     }
   }
   const rootEl = document.getElementById('root');
@@ -163,18 +191,73 @@ export interface CssSafeInsets {
 }
 
 /**
- * Détecte une PWA iOS installée sur l'écran d'accueil (`standalone`).
+ * Détecte tout navigateur / PWA WebKit sur iPhone ou iPad (Safari + Standalone PWA).
  */
-export function isIOSStandalonePwa(): boolean {
+export function isIOSWeb(): boolean {
   if (Platform.OS !== 'web' || typeof window === 'undefined' || typeof navigator === 'undefined') {
     return false;
   }
   const ua = navigator.userAgent || '';
-  const isIOS =
+  return (
     /iPad|iPhone|iPod/.test(ua) ||
-    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  if (!isIOS) return false;
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  );
+}
 
+/**
+ * Détecte iOS 26+ / Safari 26+ (y compris en PWA Standalone où Apple gèle `OS 18_6`
+ * et retire `Version/26` du User-Agent) par détection de fonctionnalités CSS 26.0.
+ */
+let cachedIsIOS26Web: boolean | null = null;
+export function isIOS26OrLaterWeb(): boolean {
+  if (cachedIsIOS26Web !== null) return cachedIsIOS26Web;
+  if (!isIOSWeb()) {
+    cachedIsIOS26Web = false;
+    return false;
+  }
+  const cssApi = (window as any).CSS;
+  if (cssApi && typeof cssApi.supports === 'function') {
+    if (
+      cssApi.supports('anchor-name', '--a') ||
+      cssApi.supports('color', 'contrast-color(white)') ||
+      cssApi.supports('animation-timeline', 'scroll()')
+    ) {
+      cachedIsIOS26Web = true;
+      return true;
+    }
+  }
+  const ua = navigator.userAgent || '';
+  const vMatch = ua.match(/Version\/(\d+)/i);
+  if (vMatch && parseInt(vMatch[1], 10) >= 26) {
+    cachedIsIOS26Web = true;
+    return true;
+  }
+  cachedIsIOS26Web = false;
+  return false;
+}
+
+/**
+ * Marge de dégagement supplémentaire sous `env(safe-area-inset-top)` sur iOS 26+ (Safari & PWA)
+ * pour garantir que les titres et icônes de tous les headers se situent 100% en dessous
+ * de la queue du flou progressif système Liquid Glass (~26-28pt sous safe-area-inset-top).
+ * La zone au-dessus étant remplie par le `headerBg` uni, le flou devient totalement invisible.
+ */
+const IOS26_PROGRESSIVE_BLUR_CLEARANCE_PT = 28;
+
+export function getIOS26TopBlurClearance(rawInsetsTop?: number): number {
+  if (Platform.OS !== 'web') return 0;
+  if (typeof rawInsetsTop !== 'number' || rawInsetsTop <= 0) return 0;
+  if (!isIOS26OrLaterWeb()) return 0;
+  return IOS26_PROGRESSIVE_BLUR_CLEARANCE_PT;
+}
+
+/**
+ * Détecte une PWA iOS installée sur l'écran d'accueil (`standalone`).
+ */
+export function isIOSStandalonePwa(): boolean {
+  if (!isIOSWeb()) {
+    return false;
+  }
   const isStandalone =
     (window.navigator as any).standalone === true ||
     window.matchMedia?.('(display-mode: standalone)')?.matches === true ||
@@ -268,11 +351,12 @@ export function syncIOSStandaloneViewportHeight(): boolean {
 
 /**
  * Calcule le padding top sécurisé pour que le header s'étende jusqu'à top: 0
- * tout en plaçant le contenu sous la barre de statut / notch / Dynamic Island.
+ * tout en plaçant le contenu (titres, icônes, soldes) nettement sous la barre de statut,
+ * la Dynamic Island et la zone de flou progressif Liquid Glass d'iOS 26+.
  */
 export function getTopSafeInset(insetsTop?: number): number {
   if (typeof insetsTop === 'number' && insetsTop > 0) {
-    return Math.ceil(insetsTop);
+    return Math.ceil(insetsTop) + getIOS26TopBlurClearance(insetsTop);
   }
   if (Platform.OS === 'android') {
     return Math.ceil(StatusBar.currentHeight || 0);
@@ -286,7 +370,7 @@ export function getTopSafeInset(insetsTop?: number): number {
  */
 export function getHeaderMatchSafePad(insetsTop?: number): number {
   if (typeof insetsTop === 'number' && insetsTop > 0) {
-    return Math.ceil(insetsTop);
+    return Math.ceil(insetsTop) + getIOS26TopBlurClearance(insetsTop);
   }
   if (Platform.OS === 'android') {
     return Math.ceil(StatusBar.currentHeight || 28);

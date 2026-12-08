@@ -25,6 +25,7 @@ import {
 } from './src/theme/themes';
 import {
   isIOSStandalonePwa,
+  isIOSWeb,
   persistThemeTopBarColor,
   probeCssEnvSafeInsets,
   syncIOSStandaloneViewportHeight,
@@ -120,12 +121,15 @@ function WebSafeAreaNormalizer({ children }: { children: React.ReactNode }) {
   }, []);
 
   const normalizedInsets = React.useMemo(() => {
-    if (Platform.OS !== 'web' || !isIOSStandalonePwa()) {
+    if (Platform.OS !== 'web' || !isIOSWeb()) {
       return providerInsets;
     }
+    const isStandalone = isIOSStandalonePwa();
     const nextTop = Math.max(providerInsets.top, cssInsets.top);
     const nextBottom =
-      providerInsets.bottom > cssInsets.bottom ? cssInsets.bottom : providerInsets.bottom;
+      isStandalone && providerInsets.bottom > cssInsets.bottom
+        ? cssInsets.bottom
+        : providerInsets.bottom;
     const nextLeft = Math.max(providerInsets.left, cssInsets.left);
     const nextRight = Math.max(providerInsets.right, cssInsets.right);
     if (

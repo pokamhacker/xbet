@@ -152,6 +152,9 @@ if (fs.existsSync(indexHtmlPath)) {
           // Fix WebKit iOS PWA black-translucent viewport height deficit (~59pt at bottom) before first paint
           var ua = navigator.userAgent || '';
           var isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+          if (isIOS) {
+            docEl.setAttribute('data-ios-web', '1');
+          }
           var isStandalone = window.navigator.standalone === true ||
             (window.matchMedia && (window.matchMedia('(display-mode: standalone)').matches || window.matchMedia('(display-mode: fullscreen)').matches));
           if (isIOS && isStandalone && window.screen) {
@@ -209,6 +212,23 @@ if (fs.existsSync(indexHtmlPath)) {
         -webkit-touch-callout: none;
         -webkit-tap-highlight-color: transparent;
       }
+      /* Ancre fixe hit-testable (pointer-events: auto, 16px max dans safe-area-top) pour WebKit iOS 26 fixedContainerEdges */
+      #ios-top-pocket-suppressor {
+        display: none;
+      }
+      html[data-ios-web="1"] #ios-top-pocket-suppressor {
+        display: block;
+        position: fixed !important;
+        top: 0 !important;
+        left: 0 !important;
+        right: 0 !important;
+        width: 100% !important;
+        height: min(env(safe-area-inset-top, 0px), 16px) !important;
+        background-color: var(--app-top-safe-bg, #1B2430) !important;
+        z-index: 500 !important;
+        pointer-events: auto !important;
+        opacity: 1 !important;
+      }
       input, textarea {
         -webkit-user-select: text !important;
         user-select: text !important;
@@ -218,6 +238,14 @@ if (fs.existsSync(indexHtmlPath)) {
 
   if (!html.includes('apple-mobile-web-app-capable')) {
     html = html.replace('</head>', `${pwaMetaTags}</head>`);
+  }
+
+  // Injecter l'ancre fixe hit-testable juste après #root (au-dessus de #root, sous les Modales RN Web z-index 9999)
+  if (!html.includes('id="ios-top-pocket-suppressor"')) {
+    html = html.replace(
+      /<div id="root"><\/div>/i,
+      '<div id="root"></div>\n    <div id="ios-top-pocket-suppressor" aria-hidden="true"></div>'
+    );
   }
 
   // Injecter @font-face pour toutes les polices d'icônes

@@ -210,7 +210,7 @@ export default function KamikazeScreen({ navigation }: any) {
         }}
       />
       <RulesModal visible={rulesOpen} onClose={() => setRulesOpen(false)} />
-      <Toast notice={game.notice} top={insets.top + 64} />
+      <Toast notice={game.notice} top={topInset + 64} />
     </View>
   );
 }

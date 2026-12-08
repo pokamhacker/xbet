@@ -1,6 +1,7 @@
 import React from 'react';
 import { StyleSheet, View, Text, TouchableOpacity } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { getTopSafeInset } from '../../../utils/systemTopBar';
 
 interface TopBarProps {
   balance: number;
@@ -16,6 +17,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onBonusPress,
 }) => {
   const insets = useSafeAreaInsets();
+  const topInset = getTopSafeInset(insets.top);
 
   // Formatage officiel fr-FR : ex. "26 532 207,34 F" (séparateurs d'espace et virgule décimale)
   const formattedBalance = balance
@@ -30,8 +32,8 @@ export const TopBar: React.FC<TopBarProps> = ({
       style={[
         styles.container,
         {
-          paddingTop: insets.top,
-          height: insets.top + 48,
+          paddingTop: topInset,
+          height: topInset + 48,
         },
       ]}
     >

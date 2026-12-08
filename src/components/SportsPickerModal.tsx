@@ -21,6 +21,7 @@ import { isAfricanCountryName, resolveAfricanCountryLogo } from '../data/african
 import { TeamLogo } from './common/TeamLogo';
 import { LeagueLogo } from './common/LeagueLogo';
 import { useResponsive } from '../utils/responsive';
+import { getTopSafeInset } from '../utils/systemTopBar';
 import { SportsLeague, SportsTeam } from '../services/sportsApi';
 import apiFootballService, {
   ApiFootballLeagueItem,
@@ -232,7 +233,8 @@ export const SportsPickerModal: React.FC<SportsPickerModalProps> = ({
 }) => {
   const { theme } = useThemeStore();
   const { customLeagues, customTeams } = useBetStore();
-  const { modalSheetStyle } = useResponsive();
+  const { modalSheetStyle, insets } = useResponsive();
+  const modalTopInset = getTopSafeInset(insets.top);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState<PickerCategoryTab>('Tous');
@@ -801,7 +803,7 @@ export const SportsPickerModal: React.FC<SportsPickerModalProps> = ({
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <View style={styles.modalOverlay}>
+      <View style={[styles.modalOverlay, { paddingTop: modalTopInset }]}>
         <View
           style={[
             styles.sheetContainer,

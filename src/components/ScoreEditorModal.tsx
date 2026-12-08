@@ -15,6 +15,7 @@ import { Colors } from '../theme/theme';
 import { useBetStore } from '../store/useBetStore';
 import { useThemeStore } from '../stores/themeStore';
 import { useResponsive } from '../utils/responsive';
+import { getTopSafeInset } from '../utils/systemTopBar';
 import {
   adaptEventResultToPrediction,
   ensureTwoHalvesScoreFormat,
@@ -503,7 +504,7 @@ export const ScoreEditorModal: React.FC<ScoreEditorModalProps> = ({
     <View
       style={[
         Platform.OS === 'web' ? styles.webPortalOverlay : styles.overlay,
-        { paddingTop: Math.max(insets.top + 8, 12) },
+        { paddingTop: Math.max(getTopSafeInset(insets.top) + 8, 12) },
         (isTablet || isDesktop) && styles.overlayTablet,
       ]}
       {...webStopBubbleProps}

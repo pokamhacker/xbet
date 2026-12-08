@@ -16,6 +16,7 @@ import { useThemeStore } from '../../store/themeStore';
 import { useFootballStore } from '../../store/useFootballStore';
 import { useCouponStore } from '../../store/couponStore';
 import { useResponsive } from '../../utils/responsive';
+import { getTopSafeInset } from '../../utils/systemTopBar';
 import { TeamLogo } from '../common/TeamLogo';
 import { LeagueLogo } from '../common/LeagueLogo';
 import { MatchEvent } from '../../types/bet';
@@ -45,7 +46,8 @@ export const LiveMatchPickerModal: React.FC<LiveMatchPickerModalProps> = ({
   onSelectMatch,
 }) => {
   const { currentTheme, theme: baseTheme } = useThemeStore();
-  const { modalSheetStyle } = useResponsive();
+  const { modalSheetStyle, insets } = useResponsive();
+  const modalTopInset = getTopSafeInset(insets.top);
   const theme = currentTheme || baseTheme;
   const isDark = theme.isDark;
 
@@ -199,8 +201,8 @@ export const LiveMatchPickerModal: React.FC<LiveMatchPickerModalProps> = ({
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <View style={styles.modalOverlay}>
-        <View style={[styles.container, modalSheetStyle, { backgroundColor: theme.cardBackground }]}>
+      <View style={[styles.modalOverlay, { paddingTop: modalTopInset }]}>
+        <View style={[styles.container, modalSheetStyle, { maxHeight: '100%', backgroundColor: theme.cardBackground }]}>
           {/* Header */}
           <View style={styles.header}>
             <View style={{ flex: 1 }}>
