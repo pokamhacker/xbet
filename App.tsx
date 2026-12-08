@@ -297,21 +297,6 @@ export default function App() {
             left: 0 !important;
             right: 0 !important;
           }
-          #ios-statusbar-top-guard {
-            position: fixed !important;
-            top: 0 !important;
-            left: 0 !important;
-            right: 0 !important;
-            width: 100% !important;
-            height: env(safe-area-inset-top, 0px) !important;
-            background-color: var(--app-top-safe-bg, #1B2430) !important;
-            z-index: 2147483647 !important;
-            pointer-events: none !important;
-            opacity: 1 !important;
-            -webkit-backdrop-filter: none !important;
-            backdrop-filter: none !important;
-            filter: none !important;
-          }
           input, textarea {
             -webkit-user-select: text !important;
             user-select: text !important;

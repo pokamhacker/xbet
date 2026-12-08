@@ -59,9 +59,11 @@ for (const file of rootFiles) {
 }
 console.log('Root media files copied to dist/');
 
-// 6. Configurer vercel.json dans dist/
+// 6. Configurer vercel.json dans dist/ (statique pré-construit, zéro rebuild npm côté Vercel)
 const vercelConfig = {
   version: 2,
+  buildCommand: '',
+  outputDirectory: '.',
   cleanUrls: true,
   rewrites: [
     {
@@ -102,7 +104,6 @@ const manifestConfig = {
     }
   ],
   start_url: "/",
-  theme_color: "#1B2430",
   background_color: "#000000",
   display: "standalone",
   orientation: "portrait"
@@ -127,12 +128,12 @@ if (fs.existsSync(indexHtmlPath)) {
   // Supprimer les anciens méta-tags Apple / theme-color générés par Expo pour éviter les doublons
   html = html.replace(/<meta\s+name="(?:theme-color|apple-mobile-web-app-[^"]+|mobile-web-app-capable)"[^>]*>\s*/gi, '');
 
-  // Balises PWA Apple et Web App Standalone (zéro #FFFFFF codé en dur)
+  // Balises PWA Apple et Web App Standalone (plein écran edge-to-edge sans barre ni flou blanc iOS)
   const pwaMetaTags = `
-    <!-- iOS PWA Standalone Meta Tags (Header net sans flou Liquid Glass iOS 26 sur tous les thèmes) -->
+    <!-- iOS PWA Standalone Meta Tags (Plein écran bord à bord sans barre/flou blanc en haut) -->
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="1xBet" />
     <meta name="application-name" content="1xBet" />
     <meta name="theme-color" content="#1B2430" />
@@ -184,6 +185,9 @@ if (fs.existsSync(indexHtmlPath)) {
         padding: 0;
         overflow: hidden;
         overflow-x: hidden;
+        background-color: var(--app-top-safe-bg, #1B2430);
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
       }
       html[data-ios-pwa-full="1"],
       html[data-ios-pwa-full="1"] body,
@@ -205,22 +209,6 @@ if (fs.existsSync(indexHtmlPath)) {
         -webkit-touch-callout: none;
         -webkit-tap-highlight-color: transparent;
       }
-      /* Ancre fixe opaque sur la zone safe-area supérieure : bloque le flou progressif WebKit iOS 26 sur tous les headers */
-      #ios-statusbar-top-guard {
-        position: fixed !important;
-        top: 0 !important;
-        left: 0 !important;
-        right: 0 !important;
-        width: 100% !important;
-        height: env(safe-area-inset-top, 0px) !important;
-        background-color: var(--app-top-safe-bg, #1B2430) !important;
-        z-index: 2147483647 !important;
-        pointer-events: none !important;
-        opacity: 1 !important;
-        -webkit-backdrop-filter: none !important;
-        backdrop-filter: none !important;
-        filter: none !important;
-      }
       input, textarea {
         -webkit-user-select: text !important;
         user-select: text !important;
@@ -230,14 +218,6 @@ if (fs.existsSync(indexHtmlPath)) {
 
   if (!html.includes('apple-mobile-web-app-capable')) {
     html = html.replace('</head>', `${pwaMetaTags}</head>`);
-  }
-
-  // Injecter le nœud DOM physique #ios-statusbar-top-guard en tout premier enfant de <body>
-  if (!html.includes('id="ios-statusbar-top-guard"')) {
-    html = html.replace(
-      /<body([^>]*)>/i,
-      '<body$1>\n    <div id="ios-statusbar-top-guard" aria-hidden="true"></div>'
-    );
   }
 
   // Injecter @font-face pour toutes les polices d'icônes
