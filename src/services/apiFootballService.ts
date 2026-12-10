@@ -261,7 +261,7 @@ const LIVE_CACHE_EXPIRY_MS = 30 * 1000; // 30 secondes
 const UPCOMING_CACHE_EXPIRY_MS = 5 * 60 * 1000; // 5 minutes
 const ODDS_CACHE_EXPIRY_MS = 2 * 60 * 1000; // 2 minutes
 
-const STORAGE_PREFIX = 'myapp_apifb_v4_';
+const STORAGE_PREFIX = 'myapp_apifb_v5_';
 const STORAGE_LEAGUES_KEY = `${STORAGE_PREFIX}leagues_all`;
 const STORAGE_SEASONS_KEY = `${STORAGE_PREFIX}seasons`;
 const STORAGE_COUNTRIES_KEY = `${STORAGE_PREFIX}countries`;
@@ -741,10 +741,10 @@ class ApiFootballService {
       const json = await this.fetchFromProxy<{ data: ApiFootballLeagueItem[] }>('/leagues', queryParams);
       let leagues = Array.isArray(json.data) ? json.data : [];
 
-      // Si le serveur distant n'est pas encore redéployé et renvoie un repli plus restreint que le snapshot synchronisé
+      // Si le serveur distant n'est pas encore redéployé et renvoie un repli plus restreint ou moins récent que le snapshot synchronisé
       if (isUnfilteredAll && !this.serverHasApiKey && hasBundledOpenSnapshot()) {
         const bundled = getBundledSnapshotLeagues();
-        if (leagues.length < bundled.length) {
+        if (leagues.length <= bundled.length) {
           leagues = bundled;
         }
       }
@@ -931,7 +931,7 @@ class ApiFootballService {
       let resolvedFromCache = Boolean(json.fromCache);
       let resolvedPagesFetched = Number(json.pagesFetched) || 0;
 
-      // Si le serveur distant n'est pas encore redéployé et renvoie un repli plus restreint que le snapshot synchronisé
+      // Si le serveur distant n'est pas encore redéployé et renvoie un repli sans saison 2026 ou plus restreint que le snapshot synchronisé
       if (!this.serverHasApiKey) {
         const snapTeams = getBundledSnapshotTeamsForLeague(numericId);
         if (snapTeams && snapTeams.teams.length > 0) {
@@ -939,7 +939,13 @@ class ApiFootballService {
             options.national !== undefined
               ? snapTeams.teams.filter((t) => Boolean(t.team.national) === options.national)
               : snapTeams.teams;
-          if (snapFiltered.length > teams.length) {
+          const remoteSeason = Number(json.season) || 0;
+          const shouldPreferSnapshot =
+            snapFiltered.length > 0 &&
+            (remoteSeason === 0 ||
+              remoteSeason < snapTeams.season ||
+              (remoteSeason === snapTeams.season && snapFiltered.length >= teams.length));
+          if (shouldPreferSnapshot) {
             teams = snapFiltered;
             resolvedSeason = snapTeams.season;
             resolvedAvailableSeasons = [snapTeams.season];
