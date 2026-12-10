@@ -36,7 +36,9 @@ const KNOWN_SLUG_TO_API_ID: Record<string, number> = {
   'fifa-world-cup': 1,
   'uefa-champions-league': 2,
   'ligue-des-champions': 2,
+  'ucl': 2,
   'uefa-europa-league': 3,
+  'uel': 3,
   'euro-uefa': 4,
   'uefa-nations-league': 5,
   'caf-can': 6,
@@ -67,6 +69,9 @@ const KNOWN_SLUG_TO_API_ID: Record<string, number> = {
   'saudi-pro-league': 307,
   'uefa-womens-champions-league': 525,
   'uefa-conference-league': 848,
+  'uecl': 848,
+  'europa-conference-league': 848,
+  'uefa-europa-conference-league': 848,
 };
 
 function normalizeLookupKey(raw?: string | null): string {

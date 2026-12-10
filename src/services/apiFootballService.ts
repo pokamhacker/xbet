@@ -261,7 +261,7 @@ const LIVE_CACHE_EXPIRY_MS = 30 * 1000; // 30 secondes
 const UPCOMING_CACHE_EXPIRY_MS = 5 * 60 * 1000; // 5 minutes
 const ODDS_CACHE_EXPIRY_MS = 2 * 60 * 1000; // 2 minutes
 
-const STORAGE_PREFIX = 'myapp_apifb_v3_';
+const STORAGE_PREFIX = 'myapp_apifb_v4_';
 const STORAGE_LEAGUES_KEY = `${STORAGE_PREFIX}leagues_all`;
 const STORAGE_SEASONS_KEY = `${STORAGE_PREFIX}seasons`;
 const STORAGE_COUNTRIES_KEY = `${STORAGE_PREFIX}countries`;
@@ -925,18 +925,40 @@ class ApiFootballService {
         if (!item?.team?.id) continue;
         dedupMap.set(Number(item.team.id), item);
       }
-      const teams = Array.from(dedupMap.values());
+      let teams = Array.from(dedupMap.values());
+      let resolvedSeason = json.season ?? options.season ?? null;
+      let resolvedAvailableSeasons = Array.isArray(json.availableSeasons) ? json.availableSeasons : [];
+      let resolvedFromCache = Boolean(json.fromCache);
+      let resolvedPagesFetched = Number(json.pagesFetched) || 0;
+
+      // Si le serveur distant n'est pas encore redéployé et renvoie un repli plus restreint que le snapshot synchronisé
+      if (!this.serverHasApiKey) {
+        const snapTeams = getBundledSnapshotTeamsForLeague(numericId);
+        if (snapTeams && snapTeams.teams.length > 0) {
+          const snapFiltered =
+            options.national !== undefined
+              ? snapTeams.teams.filter((t) => Boolean(t.team.national) === options.national)
+              : snapTeams.teams;
+          if (snapFiltered.length > teams.length) {
+            teams = snapFiltered;
+            resolvedSeason = snapTeams.season;
+            resolvedAvailableSeasons = [snapTeams.season];
+            resolvedFromCache = true;
+            resolvedPagesFetched = 0;
+          }
+        }
+      }
 
       if (teams.length > 0) {
         footballLogoRegistry.registerTeams(teams);
-        footballLogoRegistry.prefetchLogos(teams.slice(0, 30).map((t) => t.team.logo));
+        footballLogoRegistry.prefetchLogos(teams.slice(0, 40).map((t) => t.team.logo));
 
         const result: ApiFootballTeamsResult = {
           teams,
-          season: json.season ?? options.season ?? null,
-          availableSeasons: Array.isArray(json.availableSeasons) ? json.availableSeasons : [],
-          fromCache: Boolean(json.fromCache),
-          pagesFetched: Number(json.pagesFetched) || 0,
+          season: resolvedSeason,
+          availableSeasons: resolvedAvailableSeasons,
+          fromCache: resolvedFromCache,
+          pagesFetched: resolvedPagesFetched,
           planLimitation: json.planLimitation ?? null,
         };
 

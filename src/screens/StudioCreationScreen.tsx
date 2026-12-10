@@ -112,6 +112,12 @@ const TOP_REAL_LEAGUES = [
     logo: 'https://media.api-sports.io/football/leagues/3.png',
   },
   {
+    id: 'uefa-conference-league',
+    name: 'UEFA Conference League',
+    country: 'Europe',
+    logo: 'https://media.api-sports.io/football/leagues/848.png',
+  },
+  {
     id: 'saudi-pro-league',
     name: 'Saudi Pro League',
     country: 'Arabie Saoudite',
