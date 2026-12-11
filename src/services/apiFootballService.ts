@@ -312,6 +312,7 @@ class ApiFootballService {
   private memoryCache = new Map<string, { timestamp: number; data: any }>();
   private inFlight = new Map<string, Promise<any>>();
   private hydrated = false;
+  private backgroundStatusChecked = false;
 
   constructor() {
     this.backendBaseUrl = resolveBackendBaseUrl();
@@ -447,7 +448,7 @@ class ApiFootballService {
 
     const run = (async (): Promise<T> => {
       const controller = typeof AbortController !== 'undefined' ? new AbortController() : undefined;
-      const timeoutMs = options.timeoutMs ?? 20000;
+      const timeoutMs = options.timeoutMs ?? 8000;
       const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : undefined;
 
       try {
@@ -722,6 +723,18 @@ class ApiFootballService {
       }
     }
 
+    // 2b. Sans abonnement API-Football payant : servir immédiatement le snapshot embarqué (0 ms, aucun blocage Render)
+    if (!params.refresh && !params.team && !this.serverHasApiKey && hasBundledOpenSnapshot()) {
+      const bundled = getBundledSnapshotLeagues();
+      this.memoryCache.set('leagues_all', { timestamp: Date.now(), data: bundled });
+      footballLogoRegistry.registerLeagues(bundled);
+      if (!this.backgroundStatusChecked) {
+        this.backgroundStatusChecked = true;
+        void this.checkAccountStatus().catch(() => {});
+      }
+      return isUnfilteredAll ? bundled : this.filterLeaguesLocally(bundled, params);
+    }
+
     // 3. Requête vers le proxy backend sécurisé (/api/football/leagues)
     try {
       const queryParams: Record<string, any> = {};
@@ -896,6 +909,32 @@ class ApiFootballService {
           teams = teams.filter((t) => Boolean(t.team.national) === options.national);
         }
         const out: ApiFootballTeamsResult = { ...persisted.data, teams, fromCache: true };
+        this.memoryCache.set(memKey, { timestamp: Date.now(), data: out });
+        return out;
+      }
+    }
+
+    // 2b. Sans abonnement API-Football payant : servir immédiatement les équipes 2026-27 du snapshot embarqué (0 ms)
+    if (!options.refresh && !this.serverHasApiKey) {
+      const snapTeams = getBundledSnapshotTeamsForLeague(numericId);
+      if (
+        snapTeams &&
+        snapTeams.teams.length > 0 &&
+        (options.season === undefined || options.season === snapTeams.season)
+      ) {
+        footballLogoRegistry.registerTeams(snapTeams.teams);
+        let teams = snapTeams.teams;
+        if (options.national !== undefined) {
+          teams = teams.filter((t) => Boolean(t.team.national) === options.national);
+        }
+        const out: ApiFootballTeamsResult = {
+          teams,
+          season: snapTeams.season,
+          availableSeasons: [snapTeams.season],
+          fromCache: true,
+          pagesFetched: 0,
+          planLimitation: null,
+        };
         this.memoryCache.set(memKey, { timestamp: Date.now(), data: out });
         return out;
       }

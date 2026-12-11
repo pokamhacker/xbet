@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -28,6 +28,10 @@ import apiFootballService, {
   ApiFootballTeamItem,
 } from '../services/apiFootballService';
 import { footballLogoRegistry } from '../services/footballLogoRegistry';
+import {
+  getBundledSnapshotLeagues,
+  hasBundledOpenSnapshot,
+} from '../data/openCatalogSnapshot';
 import {
   FootballContinent,
   compareCountryDisplayOrder,
@@ -241,40 +245,57 @@ export const SportsPickerModal: React.FC<SportsPickerModalProps> = ({
   const [useLeagueConstraint, setUseLeagueConstraint] = useState<boolean>(!!filterCompetitionId);
   const [expandedCountry, setExpandedCountry] = useState<string | null>(null);
 
-  // États catalogue API-Football V3
-  const [apiLeagues, setApiLeagues] = useState<EnrichedPickerCompetition[]>([]);
+  // États catalogue API-Football V3 (pré-hydraté instantanément depuis le snapshot embarqué : 0 ms)
+  const [apiLeagues, setApiLeagues] = useState<EnrichedPickerCompetition[]>(() =>
+    hasBundledOpenSnapshot() ? getBundledSnapshotLeagues().map(mapApiLeagueToPicker) : []
+  );
   const [loadingLeagues, setLoadingLeagues] = useState<boolean>(false);
+  const leaguesSyncedRef = useRef<boolean>(false);
   const [dynamicTeams, setDynamicTeams] = useState<EnrichedPickerTeam[]>([]);
   const [loadingTeams, setLoadingTeams] = useState<boolean>(false);
+  const [requestedSeason, setRequestedSeason] = useState<number | undefined>(undefined);
   const [selectedSeason, setSelectedSeason] = useState<number | undefined>(undefined);
   const [availableSeasons, setAvailableSeasons] = useState<number[]>([]);
   const [teamPlanNote, setTeamPlanNote] = useState<string | null>(null);
 
-  // Charger le catalogue complet API-Football V3 dès l'ouverture (servi depuis cache SQLite + AsyncStorage)
+  // Charger / rafraîchir le catalogue complet API-Football V3 dès l'ouverture sans jamais bloquer le spinner
   useEffect(() => {
-    if (!visible) return;
-    if (apiLeagues.length > 0) return;
+    if (!visible) {
+      setLoadingLeagues(false);
+      return;
+    }
+    if (leaguesSyncedRef.current && apiLeagues.length > 0) {
+      setLoadingLeagues(false);
+      return;
+    }
 
     let cancelled = false;
-    setLoadingLeagues(true);
+    // N'afficher le spinner que si aucun championnat n'est encore affiché
+    if (apiLeagues.length === 0) {
+      setLoadingLeagues(true);
+    }
+
     apiFootballService
       .getLeagues()
       .then((fbLeagues) => {
         if (cancelled) return;
+        leaguesSyncedRef.current = true;
         if (fbLeagues && fbLeagues.length > 0) {
           const mapped = fbLeagues.map(mapApiLeagueToPicker);
           setApiLeagues(mapped);
         }
+        setLoadingLeagues(false);
       })
-      .catch(() => {})
-      .finally(() => {
-        if (!cancelled) setLoadingLeagues(false);
+      .catch(() => {
+        if (!cancelled) {
+          setLoadingLeagues(false);
+        }
       });
 
     return () => {
       cancelled = true;
     };
-  }, [visible, apiLeagues.length]);
+  }, [visible]);
 
   // Réinitialiser les états locaux à l'ouverture de la modale
   useEffect(() => {
@@ -283,6 +304,7 @@ export const SportsPickerModal: React.FC<SportsPickerModalProps> = ({
       setUseLeagueConstraint(!!filterCompetitionId);
       setActiveTab(initialCategoryTab || 'Tous');
       setExpandedCountry(null);
+      setRequestedSeason(undefined);
       setSelectedSeason(undefined);
       setTeamPlanNote(null);
     }
@@ -324,7 +346,10 @@ export const SportsPickerModal: React.FC<SportsPickerModalProps> = ({
 
   // Charge toutes les équipes de la ligue & saison sélectionnées via API-Football V3 (pagination complète)
   useEffect(() => {
-    if (!visible || mode !== 'team') return;
+    if (!visible || mode !== 'team') {
+      setLoadingTeams(false);
+      return;
+    }
 
     const targetLeague =
       filterCompetitionId ||
@@ -332,6 +357,7 @@ export const SportsPickerModal: React.FC<SportsPickerModalProps> = ({
 
     if (!targetLeague) {
       setDynamicTeams([]);
+      setLoadingTeams(false);
       return;
     }
 
@@ -345,6 +371,7 @@ export const SportsPickerModal: React.FC<SportsPickerModalProps> = ({
     ) {
       setDynamicTeams([]);
       setAvailableSeasons([]);
+      setLoadingTeams(false);
       return;
     }
 
@@ -366,7 +393,7 @@ export const SportsPickerModal: React.FC<SportsPickerModalProps> = ({
 
     apiFootballService
       .getTeamsDetailed(resolvedNumericId ?? targetLeague, {
-        season: selectedSeason,
+        season: requestedSeason,
         countryHint,
       })
       .then((res) => {
@@ -390,22 +417,23 @@ export const SportsPickerModal: React.FC<SportsPickerModalProps> = ({
         } else if (matchedApi?.seasons && matchedApi.seasons.length > 0) {
           setAvailableSeasons(matchedApi.seasons);
         }
-        if (res.season && selectedSeason === undefined) {
+        if (res.season) {
           setSelectedSeason(res.season);
         }
         setTeamPlanNote(res.planLimitation);
+        setLoadingTeams(false);
       })
       .catch(() => {
-        if (!cancelled) setDynamicTeams([]);
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingTeams(false);
+        if (!cancelled) {
+          setDynamicTeams([]);
+          setLoadingTeams(false);
+        }
       });
 
     return () => {
       cancelled = true;
     };
-  }, [visible, mode, filterCompetitionId, selectedId, selectedSeason, apiLeagues, constrainedCompetition]);
+  }, [visible, mode, filterCompetitionId, selectedId, requestedSeason, apiLeagues, constrainedCompetition]);
 
   // Onglets de navigation couvrant toutes les zones géographiques & types demandés
   const tabs: PickerCategoryTab[] = useMemo(
@@ -874,7 +902,10 @@ export const SportsPickerModal: React.FC<SportsPickerModalProps> = ({
                   return (
                     <TouchableOpacity
                       key={yr}
-                      onPress={() => setSelectedSeason(yr)}
+                      onPress={() => {
+                        setSelectedSeason(yr);
+                        setRequestedSeason(yr);
+                      }}
                       style={[
                         styles.seasonChip,
                         isActive

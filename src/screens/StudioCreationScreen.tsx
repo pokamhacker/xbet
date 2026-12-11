@@ -385,6 +385,7 @@ export default function StudioCreationScreen({ navigation }: any) {
   useEffect(() => {
     if (!selectedLeague && !selectedLeagueId) {
       setDynamicLeagueTeams([]);
+      setLoadingTeams(false);
       return;
     }
 
@@ -399,6 +400,7 @@ export default function StudioCreationScreen({ navigation }: any) {
 
     if (isFifaOrCustom) {
       setDynamicLeagueTeams([]);
+      setLoadingTeams(false);
       return;
     }
 
@@ -428,12 +430,13 @@ export default function StudioCreationScreen({ navigation }: any) {
         } else {
           setDynamicLeagueTeams([]);
         }
+        setLoadingTeams(false);
       })
       .catch(() => {
-        if (!cancelled) setDynamicLeagueTeams([]);
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingTeams(false);
+        if (!cancelled) {
+          setDynamicLeagueTeams([]);
+          setLoadingTeams(false);
+        }
       });
 
     return () => {
