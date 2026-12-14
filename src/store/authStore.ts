@@ -153,6 +153,8 @@ async function executeAdminRequest<T = any>(
 const DEVICE_STORAGE_KEY = 'xbet_local_device_unique_id';
 let isVerifyingRemoteSession = false;
 let isApplyingRemoteBalance = false;
+let isAutoRestoringUsers = false;
+let lastAutoRestoreAt = 0;
 let balanceSyncInFlight = 0;
 let balanceSyncTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -417,20 +419,81 @@ export const useAuthStore = create<AuthState>()(
           };
         });
 
-        // Conserver le compte ADMIN local et prendre exclusivement la liste fraîche du serveur pour les comptes USER
+        // Conserver le compte ADMIN local et prendre la liste fraîche du serveur pour les comptes USER
         const localAdmin =
           localAccounts.find((a) => a.role === 'ADMIN') ||
           adminOriginalSession ||
           DEFAULT_ACCOUNTS[0];
+
+        const isPlayerAccount = (a: UserAccount) => {
+          const uLower = a.username.toLowerCase();
+          return a.role !== 'ADMIN' && uLower !== 'bookmekerstudio' && uLower !== 'admin';
+        };
+        const localPlayers = localAccounts.filter(isPlayerAccount);
+        const remotePlayers = remoteAccounts.filter(isPlayerAccount);
+        const isAdminContext =
+          currentUser?.role === 'ADMIN' || adminOriginalSession?.role === 'ADMIN';
+
+        // Protection anti-effacement Render Free :
+        // Si le serveur vient de redémarrer avec un disque SQLite réinitialisé (0 joueur distant)
+        // alors que l'Admin possède des joueurs enregistrés localement, ne pas les effacer et les réinjecter.
+        if (isAdminContext && remotePlayers.length === 0 && localPlayers.length > 0) {
+          const now = Date.now();
+          if (!isAutoRestoringUsers && now - lastAutoRestoreAt > 15000) {
+            isAutoRestoringUsers = true;
+            lastAutoRestoreAt = now;
+            void (async () => {
+              try {
+                for (const acc of localPlayers) {
+                  const pwd =
+                    (acc.rawPassword && !isBcrypt(acc.rawPassword) ? acc.rawPassword : '') ||
+                    (acc.passwordHash && !isBcrypt(acc.passwordHash) ? acc.passwordHash : '') ||
+                    'Pass2026##?';
+                  const createRes = await executeAdminRequest<{ user?: { id?: string; isBlocked?: boolean } }>(
+                    get().getFreshAdminAuthHeaders,
+                    () => set({ authToken: null }),
+                    '/api/admin/create-user',
+                    'POST',
+                    {
+                      id: acc.id,
+                      username: acc.username,
+                      password: pwd,
+                      initialBalance: Number(acc.balance) || 0,
+                      role: 'USER',
+                      allowedFeatures: acc.allowedFeatures || DEFAULT_ALLOWED_FEATURES,
+                      isBlocked: !acc.isActive,
+                      blockedReason: acc.blockedReason || null,
+                      boundDeviceId: acc.boundDeviceId || null,
+                    }
+                  );
+                  if (createRes.ok && !acc.isActive && !createRes.data?.user?.isBlocked) {
+                    const targetId = createRes.data?.user?.id || acc.id;
+                    await executeAdminRequest(
+                      get().getFreshAdminAuthHeaders,
+                      () => set({ authToken: null }),
+                      '/api/admin/block-user',
+                      'POST',
+                      {
+                        userId: targetId,
+                        isBlocked: true,
+                        reason: acc.blockedReason || "Compte suspendu par l'administrateur",
+                      }
+                    );
+                  }
+                }
+              } finally {
+                isAutoRestoringUsers = false;
+              }
+            })();
+          }
+          return;
+        }
+
         const byUsername = new Map<string, UserAccount>();
         byUsername.set(localAdmin.username.toLowerCase(), localAdmin);
 
-        for (const rem of remoteAccounts) {
-          const uLower = rem.username.toLowerCase();
-          if (uLower === 'bookmekerstudio' || uLower === 'admin' || rem.role === 'ADMIN') {
-            continue;
-          }
-          byUsername.set(uLower, rem);
+        for (const rem of remotePlayers) {
+          byUsername.set(rem.username.toLowerCase(), rem);
         }
 
         const mergedList = Array.from(byUsername.values());

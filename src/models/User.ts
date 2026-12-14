@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { getSqliteDb, saveUsersSnapshotToDisk } from '../database/sqlite';
+import { isMongoConnected, MongoUserModel } from '../database/mongodb';
 import { DEFAULT_ALLOWED_FEATURES, FeatureKey } from '../types/permissions';
 
 export type UserRole = 'ADMIN' | 'USER';
@@ -43,7 +44,7 @@ export class SQLiteUser implements IUser {
   updatedAt: Date;
 
   constructor(row: any) {
-    this.id = String(row.id);
+    this.id = String(row.id || row._id);
     this.username = String(row.username);
     this.passwordHash = String(row.password_hash || row.passwordHash || '');
     this.rawPassword = row.raw_password || row.rawPassword || (this.passwordHash.length < 25 ? this.passwordHash : '');
@@ -81,6 +82,33 @@ export class SQLiteUser implements IUser {
   }
 
   async save(): Promise<IUser> {
+    const normalizedUsername = this.username.trim().toLowerCase();
+
+    if (isMongoConnected()) {
+      await MongoUserModel.findOneAndUpdate(
+        { _id: this.id },
+        {
+          $set: {
+            username: normalizedUsername,
+            passwordHash: this.passwordHash,
+            rawPassword: this.rawPassword || null,
+            allowedFeatures: this.allowedFeatures || DEFAULT_ALLOWED_FEATURES,
+            role: this.role,
+            balance: this.balance,
+            isBlocked: this.isBlocked,
+            blockedReason: this.blockedReason,
+            boundDeviceId: this.boundDeviceId,
+            lastDeviceId: this.lastDeviceId,
+            sessionToken: this.sessionToken,
+            lastLoginAt: this.lastLoginAt || null,
+          },
+        },
+        { upsert: true }
+      );
+      this.updatedAt = new Date();
+      return this;
+    }
+
     const db = getSqliteDb();
     const params = {
       id: this.id,
@@ -164,8 +192,15 @@ export class SQLiteUser implements IUser {
 export const User = {
   async findById(id: string): Promise<IUser | null> {
     if (!id) return null;
-    const db = getSqliteDb();
     const cleanId = String(id).trim();
+    if (isMongoConnected()) {
+      const doc = await MongoUserModel.findOne({
+        $or: [{ _id: cleanId }, { username: cleanId.toLowerCase() }],
+      }).lean();
+      return doc ? new SQLiteUser(doc) : null;
+    }
+
+    const db = getSqliteDb();
     const row = db
       .prepare('SELECT * FROM users WHERE id = ? OR LOWER(username) = LOWER(?) LIMIT 1')
       .get(cleanId, cleanId);
@@ -174,6 +209,21 @@ export const User = {
   },
 
   async findOne(query: Record<string, any>): Promise<IUser | null> {
+    if (isMongoConnected()) {
+      const mongoFilter: Record<string, any> = {};
+      if (query.username) {
+        mongoFilter.username = String(query.username).trim().toLowerCase();
+      } else if (query.sessionToken) {
+        mongoFilter.sessionToken = String(query.sessionToken);
+      } else if (query._id || query.id) {
+        mongoFilter._id = String(query._id || query.id).trim();
+      } else {
+        Object.assign(mongoFilter, query);
+      }
+      const doc = await MongoUserModel.findOne(mongoFilter).lean();
+      return doc ? new SQLiteUser(doc) : null;
+    }
+
     const db = getSqliteDb();
     let row: any = null;
 
@@ -204,6 +254,13 @@ export const User = {
 
   find(filter: Record<string, any> = {}) {
     const execute = async (sortOrder: 'ASC' | 'DESC' = 'DESC'): Promise<IUser[]> => {
+      if (isMongoConnected()) {
+        const docs = await MongoUserModel.find(filter)
+          .sort({ createdAt: sortOrder === 'ASC' ? 1 : -1 })
+          .lean();
+        return docs.map((d: any) => new SQLiteUser(d));
+      }
+
       const db = getSqliteDb();
       let queryStr = 'SELECT * FROM users';
       const params: any[] = [];
@@ -243,7 +300,6 @@ export const User = {
     boundDeviceId?: string | null;
     sessionToken?: string | null;
   }): Promise<IUser> {
-    const db = getSqliteDb();
     const id = data.id || `usr_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
     const username = data.username.trim().toLowerCase();
     const passwordHash = data.passwordHash;
@@ -251,10 +307,31 @@ export const User = {
     const allowedFeatures = data.allowedFeatures || DEFAULT_ALLOWED_FEATURES;
     const role = data.role === 'ADMIN' ? 'ADMIN' : 'USER';
     const balance = Number(data.balance) || 0;
-    const isBlocked = data.isBlocked ? 1 : 0;
     const blockedReason = data.blockedReason || null;
     const boundDeviceId = data.boundDeviceId || null;
     const sessionToken = data.sessionToken || null;
+
+    if (isMongoConnected()) {
+      const createdDoc = await MongoUserModel.create({
+        _id: id,
+        username,
+        passwordHash,
+        rawPassword: rawPassword || null,
+        allowedFeatures,
+        role,
+        balance,
+        isBlocked: Boolean(data.isBlocked),
+        blockedReason,
+        boundDeviceId,
+        lastDeviceId: null,
+        sessionToken,
+        lastLoginAt: null,
+      });
+      return new SQLiteUser(createdDoc.toObject());
+    }
+
+    const db = getSqliteDb();
+    const isBlocked = data.isBlocked ? 1 : 0;
 
     const stmt = db.prepare(`
       INSERT INTO users (
@@ -287,8 +364,14 @@ export const User = {
   },
 
   async findByIdAndDelete(id: string): Promise<boolean> {
+    const cleanId = String(id).trim();
+    if (isMongoConnected()) {
+      const res = await MongoUserModel.deleteOne({ _id: cleanId });
+      return res.deletedCount > 0;
+    }
+
     const db = getSqliteDb();
-    const result = db.prepare('DELETE FROM users WHERE id = ?').run(String(id));
+    const result = db.prepare('DELETE FROM users WHERE id = ?').run(cleanId);
     if (result.changes > 0) {
       saveUsersSnapshotToDisk(db);
     }
@@ -296,6 +379,10 @@ export const User = {
   },
 
   async countDocuments(): Promise<number> {
+    if (isMongoConnected()) {
+      return MongoUserModel.countDocuments();
+    }
+
     const db = getSqliteDb();
     const row = db.prepare('SELECT COUNT(*) as count FROM users').get() as { count: number };
     return row ? row.count : 0;

@@ -5,6 +5,12 @@ import dotenv from 'dotenv';
 import { Server as SocketIOServer } from 'socket.io';
 import { initSocketManager } from './sockets/socketManager';
 import { getSqliteDb, closeSqliteDatabase } from './database/sqlite';
+import {
+  initMongoDatabase,
+  isMongoConnected,
+  getMongoStatus,
+  closeMongoDatabase,
+} from './database/mongodb';
 import authRoutes from './routes/authRoutes';
 import adminRoutes from './routes/adminRoutes';
 import betRoutes from './routes/betRoutes';
@@ -41,19 +47,29 @@ app.use('/api/football', footballRoutes);
 
 // 4.1 Route de santé (Health Check pour Render / UptimeRobot / Client)
 app.get('/health', (_req, res) => {
+  const mongo = getMongoStatus();
   let dbStatus = 'disconnected';
-  try {
-    const db = getSqliteDb();
-    const check = db.prepare('SELECT 1 as alive').get() as { alive: number };
-    dbStatus = check && check.alive === 1 ? 'connected (SQLite WAL)' : 'disconnected';
-  } catch (err: any) {
-    dbStatus = `error: ${err.message}`;
+  let engine = 'SQLite (better-sqlite3)';
+
+  if (mongo.connected) {
+    dbStatus = 'connected (MongoDB Atlas Persistent)';
+    engine = 'MongoDB Atlas (Mongoose)';
+  } else {
+    try {
+      const db = getSqliteDb();
+      const check = db.prepare('SELECT 1 as alive').get() as { alive: number };
+      dbStatus = check && check.alive === 1 ? 'connected (SQLite WAL)' : 'disconnected';
+    } catch (err: any) {
+      dbStatus = `error: ${err.message}`;
+    }
   }
 
   res.status(200).json({
     status: 'OK',
     database: dbStatus,
-    engine: 'SQLite (better-sqlite3)',
+    engine,
+    persistent: mongo.connected,
+    mongodb: mongo,
     uptime: process.uptime(),
     timestamp: new Date().toISOString(),
   });
@@ -68,9 +84,9 @@ app.get('/admin', (_req, res) => {
 app.get('/', (_req, res) => {
   res.status(200).json({
     name: 'Bookmaker Studio API & WebSocket Server (Unified bet & xbet)',
-    version: '2.3.6',
+    version: '2.4.0',
     projects: ['bet', 'xbet'],
-    database: 'SQLite Unified',
+    database: isMongoConnected() ? 'MongoDB Atlas Persistent' : 'SQLite Unified',
     status: 'running',
     health: '/health',
     adminDashboard: '/admin',
@@ -86,10 +102,16 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log(`[Server] API Auth     : http://0.0.0.0:${PORT}/api/auth`);
   console.log(`[Server] API Admin    : http://0.0.0.0:${PORT}/api/admin`);
 
-  // 6. Initialisation de la Base de Données SQLite
+  // 6. Initialisation de la Base de Données (MongoDB Atlas persistant si MONGODB_URI défini, sinon SQLite)
   try {
     getSqliteDb();
     console.log('[Database] Connexion et synchronisation SQLite établies avec succès.');
+
+    void initMongoDatabase().then((mongoOk) => {
+      if (mongoOk) {
+        console.log('[Database] Persistance Cloud MongoDB Atlas active pour tous les comptes et tickets.');
+      }
+    });
 
     // 6b. Pré-chauffage léger non bloquant du catalogue football (API-Football V3 si clé présente, sinon Mode Gratuit Ouvert)
     footballBackendService
@@ -119,14 +141,14 @@ const handleShutdown = () => {
   const forceKillTimer = setTimeout(() => {
     console.warn('[Server] Délai de grâce dépassé. Arrêt forcé.');
     closeSqliteDatabase();
-    process.exit(0);
+    void closeMongoDatabase().finally(() => process.exit(0));
   }, 4000);
   forceKillTimer.unref();
 
   server.close(() => {
     console.log('[Server] Serveur HTTP fermé.');
     closeSqliteDatabase();
-    process.exit(0);
+    void closeMongoDatabase().finally(() => process.exit(0));
   });
 };
 

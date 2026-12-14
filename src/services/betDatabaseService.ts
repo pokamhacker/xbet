@@ -1,4 +1,5 @@
 import { getSqliteDb } from '../database/sqlite';
+import { isMongoConnected, MongoBetModel } from '../database/mongodb';
 import { isLegacyDefaultCoupon } from '../constants/legacyDefaultCoupons';
 
 function safeIsoDate(input: any, fallbackToNow = false): string | null {
@@ -82,7 +83,6 @@ class BetDatabaseService {
    * Créer et persister un nouveau pari avec ses éléments dans SQLite
    */
   async createBet(data: BetInput): Promise<FormattedBet> {
-    const db = getSqliteDb();
     const betId = data.id || `bet_${Date.now()}_${Math.floor(1000 + Math.random() * 9000)}`;
     const ticketNumber = data.ticket_number || data.id || '95' + Math.floor(100000000 + Math.random() * 900000000);
     const createdAt = safeIsoDate(data.created_at, true)!;
@@ -122,6 +122,30 @@ class BetDatabaseService {
       created_at: createdAt,
       items,
     };
+
+    if (isMongoConnected()) {
+      await MongoBetModel.findOneAndUpdate(
+        { _id: formatted.id },
+        {
+          $set: {
+            user_id: formatted.user_id,
+            ticket_number: formatted.ticket_number,
+            type: formatted.type,
+            odds: formatted.odds,
+            stake: formatted.stake,
+            potential_gains: formatted.potential_gains,
+            actual_gains: formatted.actual_gains,
+            status: formatted.status,
+            created_at: formatted.created_at,
+            items: formatted.items,
+          },
+        },
+        { upsert: true }
+      );
+      return formatted;
+    }
+
+    const db = getSqliteDb();
 
     const insertBet = db.prepare(`
       INSERT INTO bets (
@@ -206,6 +230,27 @@ class BetDatabaseService {
    * Récupérer tous les paris d'un utilisateur donné depuis SQLite
    */
   async getBetsByUserId(userId: string): Promise<FormattedBet[]> {
+    if (isMongoConnected()) {
+      const docs = await MongoBetModel.find({ user_id: String(userId) })
+        .sort({ created_at: -1 })
+        .lean();
+      return docs
+        .filter((b: any) => !isLegacyDefaultCoupon({ id: b._id, ticket_number: b.ticket_number, user_id: b.user_id }))
+        .map((b: any) => ({
+          id: String(b._id),
+          user_id: b.user_id,
+          ticket_number: b.ticket_number,
+          type: b.type,
+          odds: Number(b.odds),
+          stake: Number(b.stake),
+          potential_gains: Number(b.potential_gains),
+          actual_gains: Number(b.actual_gains) || 0,
+          status: b.status,
+          created_at: b.created_at,
+          items: Array.isArray(b.items) ? b.items : [],
+        }));
+    }
+
     const db = getSqliteDb();
     const betsRows = (
       db
@@ -253,6 +298,25 @@ class BetDatabaseService {
    * Récupérer un pari par son ID ou son numéro de ticket depuis SQLite
    */
   async getBetById(idOrTicketNumber: string): Promise<FormattedBet | null> {
+    if (isMongoConnected()) {
+      const q = String(idOrTicketNumber);
+      const b: any = await MongoBetModel.findOne({ $or: [{ _id: q }, { ticket_number: q }] }).lean();
+      if (!b) return null;
+      return {
+        id: String(b._id),
+        user_id: b.user_id,
+        ticket_number: b.ticket_number,
+        type: b.type,
+        odds: Number(b.odds),
+        stake: Number(b.stake),
+        potential_gains: Number(b.potential_gains),
+        actual_gains: Number(b.actual_gains) || 0,
+        status: b.status,
+        created_at: b.created_at,
+        items: Array.isArray(b.items) ? b.items : [],
+      };
+    }
+
     const db = getSqliteDb();
     const b = db
       .prepare('SELECT * FROM bets WHERE id = ? OR ticket_number = ? LIMIT 1')
@@ -297,11 +361,20 @@ class BetDatabaseService {
     status: 'Accepté' | 'Payé' | 'Gagné' | 'Perdu',
     actualGains?: number
   ): Promise<FormattedBet | null> {
-    const db = getSqliteDb();
     const existing = await this.getBetById(betId);
     if (!existing) return null;
 
     const newActualGains = actualGains !== undefined ? Number(actualGains) : existing.actual_gains;
+
+    if (isMongoConnected()) {
+      await MongoBetModel.updateOne(
+        { $or: [{ _id: betId }, { ticket_number: betId }] },
+        { $set: { status, actual_gains: newActualGains } }
+      );
+      return this.getBetById(betId);
+    }
+
+    const db = getSqliteDb();
 
     db.prepare(`
       UPDATE bets SET
@@ -324,9 +397,24 @@ class BetDatabaseService {
     itemStatus: 'Gain' | 'Perdu' | 'En cours' | 'Accepté',
     newBetStatus?: 'Accepté' | 'Payé' | 'Gagné' | 'Perdu'
   ): Promise<FormattedBet | null> {
-    const db = getSqliteDb();
     const bet = await this.getBetById(betId);
     if (!bet) return null;
+
+    if (isMongoConnected()) {
+      const updatedItems = bet.items.map((it) =>
+        it.id === itemId ? { ...it, final_score: finalScore, status: itemStatus } : it
+      );
+      const updateSet: Record<string, any> = { items: updatedItems };
+      if (newBetStatus) {
+        updateSet.status = newBetStatus;
+        updateSet.actual_gains =
+          newBetStatus === 'Payé' || newBetStatus === 'Gagné' ? bet.potential_gains : bet.actual_gains;
+      }
+      await MongoBetModel.updateOne({ _id: bet.id }, { $set: updateSet });
+      return this.getBetById(bet.id);
+    }
+
+    const db = getSqliteDb();
 
     const updateTx = db.transaction(() => {
       db.prepare(`
@@ -356,6 +444,11 @@ class BetDatabaseService {
    * Supprimer un ticket de pari de SQLite
    */
   async deleteBet(betId: string): Promise<boolean> {
+    if (isMongoConnected()) {
+      const res = await MongoBetModel.deleteOne({ $or: [{ _id: betId }, { ticket_number: betId }] });
+      return res.deletedCount > 0;
+    }
+
     const db = getSqliteDb();
     const result = db.prepare('DELETE FROM bets WHERE id = ? OR ticket_number = ?').run(betId, betId);
     return result.changes > 0;

@@ -17,6 +17,8 @@ services:
         generateValue: true
       - key: SQLITE_DB_PATH
         value: ./src/data/xbet.db
+      - key: MONGODB_URI
+        sync: false
       - key: API_FOOTBALL_KEY
         sync: false
       - key: API_FOOTBALL_BASE_URL
