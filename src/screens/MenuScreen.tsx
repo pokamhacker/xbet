@@ -12,6 +12,7 @@ import {
   StatusBar,
 } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { BellVectorIcon } from '../components/common/NotificationBell';
 import { Colors } from '../theme/theme';
 import { useBetStore } from '../store/useBetStore';
 import { useThemeStore } from '../store/themeStore';
@@ -29,11 +30,20 @@ import {
   createAppRefreshControl,
   useAppRefresh,
 } from '../components/common/AppRefreshControl';
+import { useTranslation } from '../store/languageStore';
+import { LanguageSwitcherModal } from '../components/LanguageSwitcherModal';
+import { BalanceEditorModal, BalanceEditMode } from '../components/modals/BalanceEditorModal';
+import { YahtzeeDiceIcon } from '../components/yahtzee/YahtzeeIcons';
+import { IndianPokerChipIcon } from '../components/indianpoker/IndianPokerIcons';
 
 export default function MenuScreen({ navigation }: any) {
   const { theme, currentTheme: rawCurrentTheme, setThemeModalVisible } = useThemeStore();
   const currentTheme = rawCurrentTheme || theme;
-  const { balance } = useBetStore();
+  const { t, languageMeta } = useTranslation();
+  const [languageModalVisible, setLanguageModalVisible] = useState(false);
+  const [balanceModalVisible, setBalanceModalVisible] = useState(false);
+  const [balanceModalMode, setBalanceModalMode] = useState<BalanceEditMode>('add');
+  const { balance, deposit, withdraw, setBalance } = useBetStore();
   const {
     currentUser,
     accounts,
@@ -44,7 +54,7 @@ export default function MenuScreen({ navigation }: any) {
     isSimulatingUser,
     exitUserSimulation,
   } = useAuthStore();
-  const { contentContainerStyle, font, moderateScale, insets } = useResponsive();
+  const { contentContainerStyle, font, moderateScale, insets, bottomTabBarHeight } = useResponsive();
 
   const handleNavigateFeature = (route: string) => {
     // Si l'utilisateur est bloqué / inactif
@@ -126,7 +136,7 @@ export default function MenuScreen({ navigation }: any) {
       </View>
 
       <ScrollView
-        contentContainerStyle={[styles.scrollContent, contentContainerStyle, { paddingBottom: 100 + (insets.bottom > 0 ? insets.bottom : (Platform.OS === 'android' ? 12 : 0)) }]}
+        contentContainerStyle={[styles.scrollContent, contentContainerStyle, { paddingBottom: bottomTabBarHeight + 36 }]}
         showsVerticalScrollIndicator={false}
         refreshControl={createAppRefreshControl({
           refreshing,
@@ -176,7 +186,7 @@ export default function MenuScreen({ navigation }: any) {
                 <Text style={[styles.usernameText, { color: theme.textPrimary }]}>@{currentUser?.username || 'utilisateur'}</Text>
                 <View style={styles.verifiedBadge}>
                   <Ionicons name="checkmark-circle" size={14} color="#22C55E" />
-                  <Text style={styles.verifiedText}>Vérifié</Text>
+                  <Text style={styles.verifiedText}>{t('menu.verified')}</Text>
                 </View>
               </View>
 
@@ -186,12 +196,75 @@ export default function MenuScreen({ navigation }: any) {
             </View>
           </View>
 
-          {/* Balance info inside profile */}
+          {/* Balance info inside profile (cliquable + boutons Ajouter / Réduire / Modifier) */}
           <View style={[styles.profileBalanceBox, { backgroundColor: theme.isDark ? theme.background : Colors.surfaceSecondary, borderColor: theme.border }]}>
-            <Text style={[styles.profileBalanceLabel, { color: theme.textSecondary }]}>Solde du compte</Text>
-            <Text style={[styles.profileBalanceValue, { color: theme.primary }]}>
-              {balance.toLocaleString('fr-FR', { minimumFractionDigits: 2 })} ₣
-            </Text>
+            <TouchableOpacity
+              activeOpacity={0.8}
+              onPress={() => {
+                setBalanceModalMode('set');
+                setBalanceModalVisible(true);
+              }}
+              style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
+            >
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.profileBalanceLabel, { color: theme.textSecondary }]}>{t('menu.mainAccount')}</Text>
+                <Text style={[styles.profileBalanceValue, { color: theme.primary }]} numberOfLines={1} adjustsFontSizeToFit>
+                  {balance.toLocaleString('fr-FR', { minimumFractionDigits: 2 })} ₣
+                </Text>
+              </View>
+              <View style={{ backgroundColor: theme.primarySoft || 'rgba(67, 129, 197, 0.14)', borderRadius: 8, paddingHorizontal: 9, paddingVertical: 6, flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                <Ionicons name="create-outline" size={14} color={theme.primary} />
+                <Text style={{ fontSize: 11.5, fontWeight: '700', color: theme.primary }}>Modifier</Text>
+              </View>
+            </TouchableOpacity>
+
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+              <TouchableOpacity
+                activeOpacity={0.82}
+                onPress={() => {
+                  setBalanceModalMode('add');
+                  setBalanceModalVisible(true);
+                }}
+                style={{
+                  flex: 1,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 5,
+                  backgroundColor: 'rgba(34, 197, 94, 0.14)',
+                  borderWidth: 1,
+                  borderColor: 'rgba(34, 197, 94, 0.35)',
+                  borderRadius: 9,
+                  paddingVertical: 8,
+                }}
+              >
+                <Ionicons name="add-circle" size={16} color="#16A34A" />
+                <Text style={{ fontSize: 12.5, fontWeight: '800', color: '#16A34A' }}>Ajouter</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                activeOpacity={0.82}
+                onPress={() => {
+                  setBalanceModalMode('subtract');
+                  setBalanceModalVisible(true);
+                }}
+                style={{
+                  flex: 1,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 5,
+                  backgroundColor: 'rgba(239, 68, 68, 0.12)',
+                  borderWidth: 1,
+                  borderColor: 'rgba(239, 68, 68, 0.32)',
+                  borderRadius: 9,
+                  paddingVertical: 8,
+                }}
+              >
+                <Ionicons name="remove-circle" size={16} color="#EF4444" />
+                <Text style={{ fontSize: 12.5, fontWeight: '800', color: '#EF4444' }}>Réduire</Text>
+              </TouchableOpacity>
+            </View>
           </View>
 
           {/* Mono-device session indicator */}
@@ -205,7 +278,7 @@ export default function MenuScreen({ navigation }: any) {
           {/* Logout Button */}
           <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout} activeOpacity={0.85}>
             <Ionicons name="log-out-outline" size={18} color="#EF4444" />
-            <Text style={styles.logoutBtnText}>Se déconnecter</Text>
+            <Text style={styles.logoutBtnText}>{t('menu.logout')}</Text>
           </TouchableOpacity>
         </View>
 
@@ -314,6 +387,81 @@ export default function MenuScreen({ navigation }: any) {
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.actionItemTitle, { color: isAllowed ? theme.textPrimary : theme.textSecondary }]}>Studio TV & Poker</Text>
                   <Text style={[styles.actionItemSub, { color: theme.textSecondary }]}>Simulation de tirages et jeux TV</Text>
+                </View>
+                <Ionicons
+                  name={isAllowed ? "chevron-forward" : "lock-closed"}
+                  size={18}
+                  color={isAllowed ? theme.textSecondary : '#EF4444'}
+                />
+              </TouchableOpacity>
+            );
+          })()}
+
+          {/* 3b. Studio Yahtzee Poker d'as */}
+          {(() => {
+            const isAllowed = hasAccessToFeature('studio_tv');
+            return (
+              <TouchableOpacity
+                style={[styles.actionItemRow, !isAllowed && { opacity: 0.65 }]}
+                onPress={() => handleNavigateFeature('StudioYahtzee')}
+              >
+                <View style={[styles.actionIconBox, { backgroundColor: isAllowed ? 'rgba(22, 135, 78, 0.16)' : 'rgba(100, 116, 139, 0.15)' }]}>
+                  <YahtzeeDiceIcon
+                    size={22}
+                    color={isAllowed ? '#16874E' : '#64748B'}
+                    cutoutColor={theme.cardBackground || '#FFFFFF'}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Text style={[styles.actionItemTitle, { color: isAllowed ? theme.textPrimary : theme.textSecondary }]}>
+                      Yahtzee. Poker d'as
+                    </Text>
+                    <View style={{ backgroundColor: 'rgba(22, 135, 78, 0.18)', paddingHorizontal: 5, paddingVertical: 1.5, borderRadius: 4 }}>
+                      <Text style={{ fontSize: 9, fontWeight: '900', color: '#16874E', letterSpacing: 0.4 }}>NOUVEAU</Text>
+                    </View>
+                  </View>
+                  <Text style={[styles.actionItemSub, { color: theme.textSecondary }]}>
+                    Duels de dés Player 1 vs Player 2, cotes & tirages en direct
+                  </Text>
+                </View>
+                <Ionicons
+                  name={isAllowed ? "chevron-forward" : "lock-closed"}
+                  size={18}
+                  color={isAllowed ? theme.textSecondary : '#EF4444'}
+                />
+              </TouchableOpacity>
+            );
+          })()}
+
+          {/* 3c. Cyber Poker. IndianPoker */}
+          {(() => {
+            const isAllowed = hasAccessToFeature('studio_tv');
+            return (
+              <TouchableOpacity
+                style={[styles.actionItemRow, !isAllowed && { opacity: 0.65 }]}
+                onPress={() => handleNavigateFeature('StudioIndianPoker')}
+              >
+                <View style={[styles.actionIconBox, { backgroundColor: isAllowed ? 'rgba(43, 193, 132, 0.16)' : 'rgba(100, 116, 139, 0.15)' }]}>
+                  <IndianPokerChipIcon
+                    size={23}
+                    variant={isAllowed ? 'gold-star' : 'monochrome'}
+                    color={isAllowed ? '#16874E' : '#64748B'}
+                    cutoutColor={theme.cardBackground || '#FFFFFF'}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Text style={[styles.actionItemTitle, { color: isAllowed ? theme.textPrimary : theme.textSecondary }]}>
+                      Cyber Poker. IndianPoker
+                    </Text>
+                    <View style={{ backgroundColor: 'rgba(247, 65, 58, 0.16)', paddingHorizontal: 5, paddingVertical: 1.5, borderRadius: 4 }}>
+                      <Text style={{ fontSize: 9, fontWeight: '900', color: '#F7413A', letterSpacing: 0.4 }}>NOUVEAU</Text>
+                    </View>
+                  </View>
+                  <Text style={[styles.actionItemSub, { color: theme.textSecondary }]}>
+                    Duels 3 cartes Joueur 1 vs Joueur 2, cotes officielles & direct
+                  </Text>
                 </View>
                 <Ionicons
                   name={isAllowed ? "chevron-forward" : "lock-closed"}
@@ -487,19 +635,51 @@ export default function MenuScreen({ navigation }: any) {
             <View style={{ flex: 1 }}>
               <View style={styles.themeCardHeaderRow}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  <Text style={[styles.themeCardTitle, { color: theme.textPrimary }]}>Apparence</Text>
+                  <Text style={[styles.themeCardTitle, { color: theme.textPrimary }]}>{t('menu.appearance')}</Text>
                 </View>
                 <View style={[styles.themePill, { backgroundColor: theme.badgeBg }]}>
                   <Text style={[styles.themePillText, { color: theme.primary }]}>{theme.displayName}</Text>
                 </View>
               </View>
               <Text style={[styles.themeCardSub, { color: theme.textSecondary }]}>
-                Disposition, modale de sauvegarde, marque et mode
+                {t('menu.appearanceSub')}
               </Text>
             </View>
           </View>
           <View style={[styles.themeSwitchBtn, { backgroundColor: theme.primarySoft || (theme.isDark ? '#2A2E39' : '#EFF6FF') }]}>
-            <Text style={[styles.themeSwitchBtnText, { color: theme.primary }]}>Changer</Text>
+            <Text style={[styles.themeSwitchBtnText, { color: theme.primary }]}>{t('common.change')}</Text>
+            <Ionicons name="chevron-forward" size={14} color={theme.primary} />
+          </View>
+        </TouchableOpacity>
+
+        {/* Section 3B : Langue de l'application */}
+        <TouchableOpacity
+          style={[styles.themeSelectorCard, { backgroundColor: theme.cardBackground, borderColor: theme.border }]}
+          activeOpacity={0.85}
+          onPress={() => setLanguageModalVisible(true)}
+        >
+          <View style={styles.themeSelectorLeft}>
+            <View style={[styles.themeBadgeCircle, { backgroundColor: theme.primary }]}>
+              <Ionicons name="globe-outline" size={20} color="#fff" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <View style={styles.themeCardHeaderRow}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Text style={[styles.themeCardTitle, { color: theme.textPrimary }]}>{t('menu.language')}</Text>
+                </View>
+                <View style={[styles.themePill, { backgroundColor: theme.badgeBg }]}>
+                  <Text style={[styles.themePillText, { color: theme.primary }]}>
+                    {`${languageMeta.shortCode} · ${languageMeta.nativeName}`}
+                  </Text>
+                </View>
+              </View>
+              <Text style={[styles.themeCardSub, { color: theme.textSecondary }]}>
+                {t('menu.languageSub')}
+              </Text>
+            </View>
+          </View>
+          <View style={[styles.themeSwitchBtn, { backgroundColor: theme.primarySoft || (theme.isDark ? '#2A2E39' : '#EFF6FF') }]}>
+            <Text style={[styles.themeSwitchBtnText, { color: theme.primary }]}>{t('common.change')}</Text>
             <Ionicons name="chevron-forward" size={14} color={theme.primary} />
           </View>
         </TouchableOpacity>
@@ -508,32 +688,56 @@ export default function MenuScreen({ navigation }: any) {
         <View style={[styles.menuSectionCard, { backgroundColor: theme.cardBackground, borderColor: theme.border }]}>
           <View style={styles.cardHeaderRow}>
             <Ionicons name="settings-outline" size={20} color={theme.textSecondary} />
-            <Text style={[styles.cardHeaderTitle, { color: theme.textSecondary }]}>PARAMÈTRES DE L'APPLICATION</Text>
+            <Text style={[styles.cardHeaderTitle, { color: theme.textSecondary }]}>{t('menu.appSettings')}</Text>
           </View>
 
           {[
             {
-              title: 'Apparence',
+              title: t('menu.appearance'),
               icon: 'color-palette-outline',
               onPress: () => setThemeModalVisible(true),
             },
-            { title: 'Revoir le tutoriel / Guide du parieur', icon: 'book-outline' },
-            { title: 'Notifications et alertes de cotes', icon: 'notifications-outline' },
-            { title: 'Historique des transactions', icon: 'receipt-outline' },
-            { title: 'Sécurité du compte & Appareil', icon: 'lock-closed-outline' },
+            {
+              title: `${t('menu.language')} (${languageMeta.nativeName})`,
+              icon: 'globe-outline',
+              onPress: () => setLanguageModalVisible(true),
+            },
+            { title: t('menu.tutorial'), icon: 'book-outline' },
+            { title: t('menu.notifications'), icon: 'notifications-outline' },
+            { title: t('menu.transactions'), icon: 'receipt-outline' },
+            { title: t('menu.security'), icon: 'lock-closed-outline' },
           ].map((opt, i) => (
             <TouchableOpacity
               key={i}
               style={styles.optionRow}
-              onPress={opt.onPress || (() => Alert.alert(opt.title, 'Service actif et opérationnel.'))}
+              onPress={opt.onPress || (() => Alert.alert(opt.title, t('common.serviceActive')))}
             >
-              <Ionicons name={opt.icon as any} size={18} color={theme.primary} />
+              {opt.icon === 'notifications-outline' ? (
+                <BellVectorIcon size={18} color={theme.primary} />
+              ) : (
+                <Ionicons name={opt.icon as any} size={18} color={theme.primary} />
+              )}
               <Text style={[styles.optionTitle, { color: theme.textPrimary }]}>{opt.title}</Text>
               <Ionicons name="chevron-forward" size={16} color={theme.textSecondary} />
             </TouchableOpacity>
           ))}
         </View>
       </ScrollView>
+
+      <LanguageSwitcherModal
+        visible={languageModalVisible}
+        onClose={() => setLanguageModalVisible(false)}
+      />
+
+      <BalanceEditorModal
+        visible={balanceModalVisible}
+        currentBalance={balance}
+        initialMode={balanceModalMode}
+        onClose={() => setBalanceModalVisible(false)}
+        onAdd={(val) => deposit(val)}
+        onSubtract={(val) => withdraw(val)}
+        onSetBalance={(val) => setBalance(val)}
+      />
     </View>
   );
 }

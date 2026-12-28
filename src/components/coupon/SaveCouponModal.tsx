@@ -8,6 +8,7 @@ import {
   Pressable,
   Animated,
   Easing,
+  Platform,
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import Svg, {
@@ -21,11 +22,23 @@ import Svg, {
   G,
 } from 'react-native-svg';
 import { useThemeStore } from '../../store/themeStore';
+import { getHeaderBgColor } from '../../theme/themes';
+import { useSyncModalTopSafeArea } from '../../utils/systemTopBar';
+import { useResponsive } from '../../utils/responsive';
+import { useTranslation } from '../../store/languageStore';
+import {
+  isOneXBetTheme,
+  getOneXBetCouponPalette,
+  ONEXBET_DIALOG_FONT_FAMILY,
+  triggerLightHaptic,
+  triggerSuccessHaptic,
+} from './oneXBetCouponTheme';
 
 export interface SaveCouponModalProps {
   visible: boolean;
   couponCode: string;
   onClose: () => void;
+  onCopied?: (code: string) => void;
 }
 
 export interface ClearCouponConfirmModalProps {
@@ -34,10 +47,6 @@ export interface ClearCouponConfirmModalProps {
   onConfirm: () => void;
 }
 
-/**
- * Triangle d'attention 3D jaune/ambre chaud droit avec perspective 3D douce vers la gauche
- * et grand point d'exclamation (!) gris anthracite (#262B31) centré (width: 96, height: 96)
- */
 const WarningTriangle3DIcon: React.FC = () => {
   const scaleAnim = useRef(new Animated.Value(0.85)).current;
 
@@ -62,59 +71,37 @@ const WarningTriangle3DIcon: React.FC = () => {
       }}
     >
       <Svg width={96} height={96} viewBox="0 0 96 96" fill="none">
-        {/* Ombre portée douce sous la base du triangle 3D */}
         <Path
           d="M18 84C18 80.5 31 78 48 78C65 78 78 80.5 78 84C78 87.5 65 90 48 90C31 90 18 87.5 18 84Z"
           fill="#000000"
           fillOpacity={0.22}
         />
-
-        {/* Tranche 3D inférieure/gauche (#D98218) donnant l'épaisseur en perspective douce */}
         <Path
           d="M37.8 17.5C42.6 9.2 54.6 9.2 59.4 17.5L83.2 58.8C88.0 67.1 82.0 77.5 72.4 77.5H24.8C15.2 77.5 9.2 67.1 14.0 58.8L37.8 17.5Z"
           fill="#D98218"
           transform="translate(-3.5, 4.5)"
         />
-
-        {/* Face avant principale ambre chaud (#F5A623) aux coins très arrondis */}
         <Path
           d="M39.2 16.0C44.0 7.7 56.0 7.7 60.8 16.0L84.6 57.3C89.4 65.6 83.4 76.0 73.8 76.0H26.2C16.6 76.0 10.6 65.6 15.4 57.3L39.2 16.0Z"
           fill="#F5A623"
         />
-
-        {/* Dégradé supérieur jaune doré lumineux (#FFE047) */}
         <Path
           d="M40.2 17.2C44.5 9.8 55.5 9.8 59.8 17.2L79.5 51.4C64.0 56.5 36.0 56.5 20.5 51.4L40.2 17.2Z"
           fill="#FFE047"
           fillOpacity={0.78}
         />
-
-        {/* Dôme de brillance supérieur glossy */}
         <Path
           d="M42.0 19.0C45.5 13.0 54.5 13.0 58.0 19.0L70.5 40.6C58.0 37.2 42.0 37.2 29.5 40.6L42.0 19.0Z"
           fill="#FFFFFF"
           fillOpacity={0.35}
         />
-
-        {/* Grand point d'exclamation (!) gris anthracite (#262B31) centré */}
-        <Rect
-          x="45.8"
-          y="28.5"
-          width="7.4"
-          height="23.5"
-          rx="3.7"
-          fill="#262B31"
-        />
+        <Rect x="45.8" y="28.5" width="7.4" height="23.5" rx="3.7" fill="#262B31" />
         <Circle cx="49.5" cy="61.5" r="4.3" fill="#262B31" />
       </Svg>
     </Animated.View>
   );
 };
 
-/**
- * Coussin / Losange 3D Bleu-Violet animé qui pivote et affiche "i"
- * Reproduit fidèlement l'icône 3D de la Vidéo 1 à 00:12 et 00:14 (width: 64, height: 64)
- */
 export const InfoCushion3DIcon: React.FC = () => {
   const rotAnim = useRef(new Animated.Value(0)).current;
   const scaleAnim = useRef(new Animated.Value(0.6)).current;
@@ -170,7 +157,6 @@ export const InfoCushion3DIcon: React.FC = () => {
           </RadialGradient>
         </Defs>
 
-        {/* Extrusion 3D latérale */}
         <Rect
           x="15"
           y="15"
@@ -180,7 +166,6 @@ export const InfoCushion3DIcon: React.FC = () => {
           fill="url(#cushionSide)"
           transform="rotate(28 34 34)"
         />
-        {/* Face avant du coussin 3D */}
         <Rect
           x="11"
           y="11"
@@ -190,7 +175,6 @@ export const InfoCushion3DIcon: React.FC = () => {
           fill="url(#cushionFront)"
           transform="rotate(28 30 30)"
         />
-        {/* Reflet bombé 3D */}
         <Rect
           x="11"
           y="11"
@@ -200,7 +184,6 @@ export const InfoCushion3DIcon: React.FC = () => {
           fill="url(#cushionHighlight)"
           transform="rotate(28 30 30)"
         />
-        {/* Symbole "i" au centre */}
         <G transform="rotate(10 30 30)">
           <Circle cx="30" cy="21.5" r="2.5" fill="#1E1B4B" />
           <Rect x="27.6" y="26.5" width="4.8" height="12.5" rx="2.4" fill="#1E1B4B" />
@@ -214,18 +197,157 @@ export const SaveCouponModal: React.FC<SaveCouponModalProps> = ({
   visible,
   couponCode,
   onClose,
+  onCopied,
 }) => {
-  const { currentTheme } = useThemeStore();
-  const isDark = currentTheme.isDark;
-  const isMelbet = currentTheme.name.toLowerCase().includes('melbet');
-
+  const { currentTheme, currentBrand } = useThemeStore();
+  const { t } = useTranslation();
+  const { width: viewportWidth, isNarrowPhone, isProMaxPhone } = useResponsive();
+  const isOneXBet = isOneXBetTheme(currentTheme, currentBrand);
+  useSyncModalTopSafeArea(
+    visible,
+    getHeaderBgColor(currentTheme),
+    currentTheme?.isDark ? 0.56 : 0.40
+  );
   const [step, setStep] = useState<'save' | 'copied'>('save');
+  const scaleAnim = useRef(new Animated.Value(0.92)).current;
 
   useEffect(() => {
     if (visible) {
       setStep('save');
+      scaleAnim.setValue(0.92);
+      Animated.spring(scaleAnim, {
+        toValue: 1,
+        friction: 7,
+        tension: 90,
+        useNativeDriver: true,
+      }).start();
     }
-  }, [visible, couponCode]);
+  }, [visible, couponCode, scaleAnim]);
+
+  const handleCopy = async () => {
+    if (!couponCode) return;
+    triggerSuccessHaptic();
+    try {
+      await Clipboard.setStringAsync(couponCode);
+    } catch {
+      // Fallback silencieux
+    }
+    onCopied?.(couponCode);
+    setStep('copied');
+  };
+
+  // =========================================================================
+  // DESIGN 1xBET EXCLUSIF (Calibré au pixel sur la capture de référence "Enregistrer")
+  // =========================================================================
+  if (isOneXBet) {
+    const palette = getOneXBetCouponPalette(currentTheme);
+    const dialogMaxWidth = Math.min(
+      viewportWidth - (isNarrowPhone ? 44 : 100),
+      isProMaxPhone ? 294 : 286
+    );
+    const titleInkColor = palette.isDark ? palette.textPrimary : '#081E30';
+    const messageInkColor = palette.isDark ? palette.textSecondary : '#57676F';
+
+    return (
+      <Modal
+        visible={visible}
+        transparent
+        animationType="fade"
+        onRequestClose={onClose}
+        statusBarTranslucent
+      >
+        <Pressable
+          style={[
+            oneXStyles.backdrop,
+            {
+              backgroundColor: palette.backdrop,
+              paddingHorizontal: isNarrowPhone ? 22 : 50,
+            },
+          ]}
+          onPress={onClose}
+        >
+          <Animated.View
+            style={[
+              oneXStyles.dialogCard,
+              {
+                backgroundColor: palette.dialogBg,
+                maxWidth: dialogMaxWidth,
+                transform: [{ scale: scaleAnim }],
+              },
+            ]}
+          >
+            <Pressable onPress={(e) => e.stopPropagation()}>
+              {step === 'save' ? (
+                <>
+                  <Text style={[oneXStyles.title, { color: titleInkColor }]}>
+                    {t('coupon.saveTitle')}
+                  </Text>
+
+                  <Text style={[oneXStyles.message, { color: messageInkColor }]}>
+                    {t('coupon.saveMessage', { code: couponCode })}
+                  </Text>
+
+                  <View style={oneXStyles.sideBySideButtons}>
+                    <TouchableOpacity
+                      style={[oneXStyles.halfButton, { backgroundColor: palette.dialogBtnBg }]}
+                      activeOpacity={0.78}
+                      onPress={() => {
+                        triggerLightHaptic();
+                        onClose();
+                      }}
+                    >
+                      <Text style={[oneXStyles.buttonText, { color: palette.dialogBtnText }]}>
+                        {t('common.cancel')}
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={[oneXStyles.halfButton, { backgroundColor: palette.dialogBtnBg }]}
+                      activeOpacity={0.78}
+                      onPress={handleCopy}
+                    >
+                      <Text style={[oneXStyles.buttonText, { color: palette.dialogBtnText }]}>
+                        {t('common.copy')}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                </>
+              ) : (
+                <>
+                  <Text style={[oneXStyles.title, { color: titleInkColor }]}>
+                    {t('coupon.title')}
+                  </Text>
+
+                  <Text style={[oneXStyles.copiedMessage, { color: messageInkColor }]}>
+                    {t('coupon.codeCopied')}
+                  </Text>
+
+                  <TouchableOpacity
+                    style={[oneXStyles.fullButton, { backgroundColor: palette.dialogBtnBg }]}
+                    activeOpacity={0.78}
+                    onPress={() => {
+                      triggerLightHaptic();
+                      onClose();
+                    }}
+                  >
+                    <Text style={[oneXStyles.buttonText, { color: palette.dialogBtnText }]}>
+                      {t('common.ok')}
+                    </Text>
+                  </TouchableOpacity>
+                </>
+              )}
+            </Pressable>
+          </Animated.View>
+        </Pressable>
+      </Modal>
+    );
+  }
+
+  // =========================================================================
+  // AUTRES THÈMES (INCHANGÉS)
+  // =========================================================================
+  const isDark = currentTheme.isDark;
+  const isMelbet = currentTheme.name.toLowerCase().includes('melbet');
 
   const accentColor = isMelbet
     ? '#D89228'
@@ -247,16 +369,6 @@ export const SaveCouponModal: React.FC<SaveCouponModalProps> = ({
   const titleColor = isDark ? '#FFFFFF' : '#111827';
   const messageColor = isDark ? '#A5AEB7' : '#64748B';
 
-  const handleCopy = async () => {
-    if (!couponCode) return;
-    try {
-      await Clipboard.setStringAsync(couponCode);
-    } catch {
-      // Fallback silencieux
-    }
-    setStep('copied');
-  };
-
   return (
     <Modal
       visible={visible}
@@ -271,22 +383,18 @@ export const SaveCouponModal: React.FC<SaveCouponModalProps> = ({
         >
           {step === 'save' ? (
             <>
-              {/* Icône 3D Triangle d'attention jaune/ambre (96x96, marginBottom: 20) */}
               <View style={styles.iconWrapper}>
                 <WarningTriangle3DIcon />
               </View>
 
-              {/* Titre Enregistrer */}
               <Text style={[styles.title, { color: titleColor }]}>
                 Enregistrer
               </Text>
 
-              {/* Message explicatif avec code (même police, graisse 400 et couleur #A5AEB7) */}
               <Text style={[styles.message, { color: messageColor }]}>
                 {`Coupon de pari enregistré avec succès avec le code ${couponCode}. Vous pouvez charger votre coupon de pari à l'aide de ce code ou le partager avec vos amis afin de jouer ensemble !`}
               </Text>
 
-              {/* Boutons Annuler et Copier CÔTE À CÔTE */}
               <View style={styles.sideBySideButtons}>
                 <TouchableOpacity
                   style={[styles.halfButton, { backgroundColor: buttonBg }]}
@@ -321,20 +429,16 @@ export const SaveCouponModal: React.FC<SaveCouponModalProps> = ({
             </>
           ) : (
             <>
-              {/* Icône 3D Coussin bleu-violet avec "i" */}
               <View style={[styles.iconWrapper, { marginBottom: 16 }]}>
                 <InfoCushion3DIcon />
               </View>
 
-              {/* Titre Coupon */}
               <Text style={[styles.title, { color: titleColor }]}>Coupon</Text>
 
-              {/* Sous-titre Code copié */}
               <Text style={[styles.message, { color: messageColor }]}>
                 Code copié
               </Text>
 
-              {/* Bouton OK pleine largeur */}
               <TouchableOpacity
                 style={[styles.fullButton, { backgroundColor: buttonBg }]}
                 activeOpacity={0.8}
@@ -357,15 +461,96 @@ export const SaveCouponModal: React.FC<SaveCouponModalProps> = ({
   );
 };
 
-/**
- * Modale 3D de confirmation de suppression du coupon (Vidéo 1 à 00:14)
- */
 export const ClearCouponConfirmModal: React.FC<ClearCouponConfirmModalProps> = ({
   visible,
   onCancel,
   onConfirm,
 }) => {
-  const { currentTheme } = useThemeStore();
+  const { currentTheme, currentBrand } = useThemeStore();
+  const { t } = useTranslation();
+  const { width: viewportWidth, isNarrowPhone, isProMaxPhone } = useResponsive();
+  const isOneXBet = isOneXBetTheme(currentTheme, currentBrand);
+  useSyncModalTopSafeArea(
+    visible,
+    getHeaderBgColor(currentTheme),
+    currentTheme?.isDark ? 0.56 : 0.40
+  );
+
+  if (isOneXBet) {
+    const palette = getOneXBetCouponPalette(currentTheme);
+    const dialogMaxWidth = Math.min(
+      viewportWidth - (isNarrowPhone ? 44 : 100),
+      isProMaxPhone ? 294 : 286
+    );
+    const titleInkColor = palette.isDark ? palette.textPrimary : '#081E30';
+    const messageInkColor = palette.isDark ? palette.textSecondary : '#57676F';
+
+    return (
+      <Modal
+        visible={visible}
+        transparent
+        animationType="fade"
+        onRequestClose={onCancel}
+        statusBarTranslucent
+      >
+        <Pressable
+          style={[
+            oneXStyles.backdrop,
+            {
+              backgroundColor: palette.backdrop,
+              paddingHorizontal: isNarrowPhone ? 22 : 50,
+            },
+          ]}
+          onPress={onCancel}
+        >
+          <Pressable
+            style={[
+              oneXStyles.dialogCard,
+              { backgroundColor: palette.dialogBg, maxWidth: dialogMaxWidth },
+            ]}
+            onPress={(e) => e.stopPropagation()}
+          >
+            <Text style={[oneXStyles.title, { color: titleInkColor }]}>
+              {t('coupon.clearTitle')}
+            </Text>
+
+            <Text style={[oneXStyles.clearMessage, { color: messageInkColor }]}>
+              {t('coupon.clearMessage')}
+            </Text>
+
+            <View style={oneXStyles.sideBySideButtons}>
+              <TouchableOpacity
+                style={[oneXStyles.halfButton, { backgroundColor: palette.dialogBtnBg }]}
+                activeOpacity={0.78}
+                onPress={() => {
+                  triggerLightHaptic();
+                  onCancel();
+                }}
+              >
+                <Text style={[oneXStyles.buttonText, { color: palette.dialogBtnText }]}>
+                  {t('common.cancel')}
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[oneXStyles.halfButton, { backgroundColor: palette.dialogBtnBg }]}
+                activeOpacity={0.78}
+                onPress={() => {
+                  triggerLightHaptic();
+                  onConfirm();
+                }}
+              >
+                <Text style={[oneXStyles.buttonText, { color: palette.dialogBtnText }]}>
+                  {t('common.ok')}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
+    );
+  }
+
   const isDark = currentTheme.isDark;
   const isMelbet = currentTheme.name.toLowerCase().includes('melbet');
 
@@ -442,6 +627,106 @@ export const ClearCouponConfirmModal: React.FC<ClearCouponConfirmModalProps> = (
     </Modal>
   );
 };
+
+const oneXStyles = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 50,
+    zIndex: 99999,
+  },
+  dialogCard: {
+    width: '100%',
+    maxWidth: 286,
+    borderRadius: 20,
+    paddingHorizontal: 16,
+    paddingTop: 19,
+    paddingBottom: 15,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000000',
+        shadowOffset: { width: 0, height: 6 },
+        shadowOpacity: 0.14,
+        shadowRadius: 20,
+      },
+      android: {
+        elevation: 12,
+      },
+      default: {
+        shadowColor: '#000000',
+        shadowOffset: { width: 0, height: 6 },
+        shadowOpacity: 0.14,
+        shadowRadius: 20,
+        boxShadow: '0px 6px 22px rgba(0, 0, 0, 0.14)',
+      } as any,
+    }),
+  },
+  title: {
+    fontFamily: ONEXBET_DIALOG_FONT_FAMILY,
+    fontSize: 18,
+    fontWeight: '600',
+    lineHeight: 22,
+    textAlign: 'center',
+    marginBottom: 9,
+    letterSpacing: -0.25,
+  },
+  message: {
+    fontFamily: ONEXBET_DIALOG_FONT_FAMILY,
+    fontSize: 15,
+    fontWeight: '400',
+    textAlign: 'center',
+    lineHeight: 20,
+    letterSpacing: -0.15,
+    paddingHorizontal: 6,
+    marginBottom: 24,
+  },
+  copiedMessage: {
+    fontFamily: ONEXBET_DIALOG_FONT_FAMILY,
+    fontSize: 15,
+    fontWeight: '400',
+    textAlign: 'center',
+    lineHeight: 20,
+    letterSpacing: -0.15,
+    paddingHorizontal: 6,
+    marginBottom: 22,
+  },
+  clearMessage: {
+    fontFamily: ONEXBET_DIALOG_FONT_FAMILY,
+    fontSize: 15,
+    fontWeight: '400',
+    textAlign: 'center',
+    lineHeight: 20,
+    letterSpacing: -0.15,
+    paddingHorizontal: 6,
+    marginBottom: 22,
+  },
+  sideBySideButtons: {
+    flexDirection: 'row',
+    width: '100%',
+    gap: 11,
+  },
+  halfButton: {
+    flex: 1,
+    height: 37,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fullButton: {
+    width: '100%',
+    height: 37,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  buttonText: {
+    fontFamily: ONEXBET_DIALOG_FONT_FAMILY,
+    fontSize: 14.5,
+    fontWeight: '500',
+    letterSpacing: -0.1,
+  },
+});
 
 const styles = StyleSheet.create({
   backdrop: {

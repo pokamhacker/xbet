@@ -1,5 +1,5 @@
 import http from 'http';
-import express from 'express';
+import express, { Request, Response, NextFunction } from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import { Server as SocketIOServer } from 'socket.io';
@@ -7,14 +7,17 @@ import { initSocketManager } from './sockets/socketManager';
 import { getSqliteDb, closeSqliteDatabase } from './database/sqlite';
 import {
   initMongoDatabase,
+  isMongoConfigured,
   isMongoConnected,
   getMongoStatus,
+  waitForMongoInitialConnect,
   closeMongoDatabase,
 } from './database/mongodb';
 import authRoutes from './routes/authRoutes';
 import adminRoutes from './routes/adminRoutes';
 import betRoutes from './routes/betRoutes';
 import footballRoutes from './routes/footballRoutes';
+import sharedCouponRoutes from './routes/sharedCouponRoutes';
 import { footballBackendService } from './services/footballBackendService';
 import { getAdminWebHtml } from './views/adminWebPanel';
 
@@ -25,8 +28,8 @@ const server = http.createServer(app);
 
 // 1. Configuration des Middlewares globaux
 app.use(cors({ origin: '*', credentials: true }));
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 // 2. Initialisation de Socket.io avec support CORS
 const io = new SocketIOServer(server, {
@@ -39,13 +42,28 @@ const io = new SocketIOServer(server, {
 // 3. Initialisation du Gestionnaire de chambres Socket.io
 initSocketManager(io);
 
-// 4. Montage des Routes API REST
-app.use('/api/auth', authRoutes);
-app.use('/api/admin', adminRoutes);
-app.use('/api/bets', betRoutes);
-app.use('/api/football', footballRoutes);
+// 3b. Middleware de synchronisation cold-start MongoDB :
+// Si MONGODB_URI est configuré et en cours de connexion initiale, attendre jusqu'à 6s
+// avant d'exécuter une route /api afin d'éviter toute lecture prématurée dans SQLite.
+const ensurePersistentDbReady = async (
+  _req: Request,
+  _res: Response,
+  next: NextFunction
+): Promise<void> => {
+  if (isMongoConfigured() && !isMongoConnected()) {
+    await waitForMongoInitialConnect(6000);
+  }
+  next();
+};
 
-// 4.1 Route de santé (Health Check pour Render / UptimeRobot / Client)
+// 4. Montage des Routes API REST
+app.use('/api/auth', ensurePersistentDbReady, authRoutes);
+app.use('/api/admin', ensurePersistentDbReady, adminRoutes);
+app.use('/api/bets', ensurePersistentDbReady, betRoutes);
+app.use('/api/football', footballRoutes);
+app.use('/api/coupons', ensurePersistentDbReady, sharedCouponRoutes);
+
+// 4.1 Route de santé (Health Check immédiat pour Render / UptimeRobot / Client)
 app.get('/health', (_req, res) => {
   const mongo = getMongoStatus();
   let dbStatus = 'disconnected';
@@ -66,6 +84,7 @@ app.get('/health', (_req, res) => {
 
   res.status(200).json({
     status: 'OK',
+    version: '2.5.0',
     database: dbStatus,
     engine,
     persistent: mongo.connected,
@@ -84,25 +103,50 @@ app.get('/admin', (_req, res) => {
 app.get('/', (_req, res) => {
   res.status(200).json({
     name: 'Bookmaker Studio API & WebSocket Server (Unified bet & xbet)',
-    version: '2.4.0',
+    version: '2.5.0',
     projects: ['bet', 'xbet'],
     database: isMongoConnected() ? 'MongoDB Atlas Persistent' : 'SQLite Unified',
+    persistent: isMongoConnected(),
     status: 'running',
     health: '/health',
     adminDashboard: '/admin',
   });
 });
 
-// 5. Lancement IMMÉDIAT du Serveur HTTP & WebSockets (Port détecté dès la 1ère milliseconde par Railway)
+// 4.3 Fallback JSON propre pour les routes /api inconnues
+app.use('/api', (req, res) => {
+  res.status(404).json({
+    success: false,
+    error: `Route API introuvable : ${req.method} ${req.originalUrl}`,
+  });
+});
+
+// 4.4 Gestionnaire d'erreurs global Express 5 (JSON malformé, erreurs async non capturées)
+app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
+  const statusCode =
+    Number(err?.status || err?.statusCode) >= 400 && Number(err?.status || err?.statusCode) < 600
+      ? Number(err.status || err.statusCode)
+      : 500;
+  console.error('[Server] Erreur HTTP capturée :', err?.message || err);
+  res.status(statusCode).json({
+    success: false,
+    error:
+      statusCode === 400
+        ? 'Requête JSON invalide.'
+        : err?.message || 'Erreur interne du serveur.',
+  });
+});
+
+// 5. Lancement IMMÉDIAT du Serveur HTTP & WebSockets (Port détecté dès la 1ère milliseconde par Render/Railway)
 const PORT = Number(process.env.PORT) || 5000;
 
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`[Server] Serveur démarré avec succès sur le port ${PORT}`);
+  console.log(`[Server] Serveur démarré avec succès sur le port ${PORT} (v2.5.0)`);
   console.log(`[Server] Health Check : http://0.0.0.0:${PORT}/health`);
   console.log(`[Server] API Auth     : http://0.0.0.0:${PORT}/api/auth`);
   console.log(`[Server] API Admin    : http://0.0.0.0:${PORT}/api/admin`);
 
-  // 6. Initialisation de la Base de Données (MongoDB Atlas persistant si MONGODB_URI défini, sinon SQLite)
+  // 6. Initialisation de la Base de Données (SQLite + MongoDB Atlas persistant si MONGODB_URI défini)
   try {
     getSqliteDb();
     console.log('[Database] Connexion et synchronisation SQLite établies avec succès.');
@@ -113,7 +157,7 @@ server.listen(PORT, '0.0.0.0', () => {
       }
     });
 
-    // 6b. Pré-chauffage léger non bloquant du catalogue football (API-Football V3 si clé présente, sinon Mode Gratuit Ouvert)
+    // 6b. Pré-chauffage léger non bloquant du catalogue football
     footballBackendService
       .syncAllLeagues(false)
       .then((res) => {
@@ -128,16 +172,17 @@ server.listen(PORT, '0.0.0.0', () => {
     console.error('[Database] Erreur critique lors de l’initialisation de SQLite :', err.message);
   }
 
-  // 7. Auto Keep-Alive toutes les 10 minutes pour éviter la mise en veille de Render Free (et la réinitialisation du disque SQLite)
+  // 7. Auto Keep-Alive toutes les 10 minutes pour limiter la mise en veille de Render Free
   const selfUrl = process.env.RENDER_EXTERNAL_URL || 'https://xbet-backend.onrender.com';
-  setInterval(() => {
+  const keepAliveTimer = setInterval(() => {
     fetch(`${selfUrl}/health`).catch(() => {});
   }, 10 * 60 * 1000);
+  keepAliveTimer.unref?.();
 });
 
 // Gestion des arrêts gracieux (SIGTERM / SIGINT)
 const handleShutdown = () => {
-  console.log('[Server] Signal d\'arrêt reçu. Fermeture gracieuse en cours...');
+  console.log("[Server] Signal d'arrêt reçu. Fermeture gracieuse en cours...");
   const forceKillTimer = setTimeout(() => {
     console.warn('[Server] Délai de grâce dépassé. Arrêt forcé.');
     closeSqliteDatabase();
@@ -155,7 +200,7 @@ const handleShutdown = () => {
 process.on('SIGTERM', handleShutdown);
 process.on('SIGINT', handleShutdown);
 
-// Protection anti-crash globale (évite que le serveur ne tombe sur une erreur asynchrone)
+// Protection anti-crash globale
 process.on('uncaughtException', (err) => {
   console.error('[Server] Exception non capturée (protégée) :', err);
 });

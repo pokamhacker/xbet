@@ -320,25 +320,47 @@ export const getCouponPrincipalBadge = (
   eventsOverride?: any[]
 ): string | null => {
   if (!coupon && (!eventsOverride || eventsOverride.length === 0)) return null;
-  if (isFifaCouponLike(coupon, eventsOverride) || isPokerCouponLike(coupon, eventsOverride)) {
-    return null;
-  }
+  const isSpecialArcadeGame = (x: any): boolean => {
+    if (!x) return false;
+    const txt = `${x.sport || ''} ${x.league || ''} ${x.gameCategory || ''} ${x.badge || ''}`.toLowerCase();
+    return (
+      Boolean(x.isYahtzee) ||
+      Boolean(x.isIndianPoker) ||
+      txt.includes('yahtzee') ||
+      txt.includes("poker d'as") ||
+      txt.includes('indianpoker') ||
+      txt.includes('indian poker') ||
+      txt.includes('cyber poker')
+    );
+  };
 
   const rawEvents: any[] =
     eventsOverride && eventsOverride.length > 0
       ? eventsOverride
       : coupon?.events || [];
 
-  const distinctLeagues = new Set<PrincipalLeagueCode>();
-  for (const ev of rawEvents) {
-    if (isBonusEventLike(ev) || isPokerEventLike(ev) || isFifaEventLike(ev)) continue;
-    const code = getPrincipalLeagueBadge(ev);
-    if (code) distinctLeagues.add(code);
+  // Sur un combiné mixte (ex: Football EPL + Yahtzee), on évalue chaque événement individuellement
+  // au lieu de rejeter tout le ticket si l'un d'eux est spécial.
+  if (rawEvents.length === 0) {
+    if (isFifaCouponLike(coupon) || isPokerCouponLike(coupon) || isSpecialArcadeGame(coupon)) {
+      return null;
+    }
+    const fallback = getPrincipalLeagueBadge(coupon?.league || coupon?.badge);
+    return fallback || null;
   }
 
-  if (distinctLeagues.size === 0 && rawEvents.length === 0) {
-    const fallback = getPrincipalLeagueBadge(coupon?.league || coupon?.badge);
-    if (fallback) distinctLeagues.add(fallback);
+  const distinctLeagues = new Set<PrincipalLeagueCode>();
+  for (const ev of rawEvents) {
+    if (
+      isBonusEventLike(ev) ||
+      isPokerEventLike(ev) ||
+      isFifaEventLike(ev) ||
+      isSpecialArcadeGame(ev)
+    ) {
+      continue;
+    }
+    const code = getPrincipalLeagueBadge(ev);
+    if (code) distinctLeagues.add(code);
   }
 
   if (distinctLeagues.size === 0) return null;
@@ -359,11 +381,24 @@ export const shouldShowCombineBonus = (
   if (!coupon && (!eventsOverride || eventsOverride.length === 0)) return false;
   if (isFifaCouponLike(coupon, eventsOverride)) return false;
   if (isPokerCouponLike(coupon, eventsOverride)) return false;
-
+  const checkSpecial = (x: any): boolean => {
+    if (!x) return false;
+    const txt = `${x.sport || ''} ${x.league || ''} ${x.gameCategory || ''} ${x.badge || ''}`.toLowerCase();
+    return (
+      Boolean(x.isYahtzee) ||
+      Boolean(x.isIndianPoker) ||
+      txt.includes('yahtzee') ||
+      txt.includes("poker d'as") ||
+      txt.includes('indianpoker') ||
+      txt.includes('indian poker') ||
+      txt.includes('cyber poker')
+    );
+  };
   const list: any[] =
     eventsOverride && eventsOverride.length > 0
       ? eventsOverride
       : coupon?.events || [];
+  if (list.length > 0 ? list.every(checkSpecial) : checkSpecial(coupon)) return false;
   const realMatchEvents = list.filter((e: any) => !isBonusEventLike(e));
 
   const isCombine =

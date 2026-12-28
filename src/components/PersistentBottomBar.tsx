@@ -16,6 +16,7 @@ import { navigate } from '../navigation/navigationRef';
 import { Colors, Typography } from '../theme/theme';
 import { HistoryTabIcon } from './navigation/HistoryTabIcon';
 import { useResponsive } from '../utils/responsive';
+import { useTranslation } from '../store/languageStore';
 
 // Consommation exclusive des assets locaux de navigation (assets/icons/)
 export const NAV_ICONS = {
@@ -96,8 +97,17 @@ export const PersistentBottomBar: React.FC<PersistentBottomBarProps> = ({
   onTabPress,
 }) => {
   const { theme } = useThemeStore();
+  const { t } = useTranslation();
   const couponCount = useCouponStore((state) => state.activeEvents.length);
-  const { font, isTablet, insets } = useResponsive();
+  const {
+    font,
+    isTablet,
+    isNarrowPhone,
+    isProMaxPhone,
+    insets,
+    bottomSafeInset,
+    bottomTabBarHeight,
+  } = useResponsive();
 
   const isBottomBarHidden = useThemeStore((state) => state.isBottomBarHidden);
 
@@ -161,6 +171,7 @@ export const PersistentBottomBar: React.FC<PersistentBottomBarProps> = ({
   const isParipesa = themeName.includes('paripesa');
   const isMegaPari = themeName.includes('megapari');
   const isMelbet = themeName.includes('melbet');
+  const isOneXBetDark = themeName.startsWith('1xbet') && isDark && !isBlack;
 
   const isFusedWithCouponSheet =
     (currentRoute === 'CouponTab' ||
@@ -175,12 +186,14 @@ export const PersistentBottomBar: React.FC<PersistentBottomBarProps> = ({
   const centerBg = theme?.bottomBar?.centerBg || theme?.centerBg || Colors.primary;
   const centerTint = theme?.bottomBar?.centerTint || theme?.centerTint || (theme?.name?.startsWith('melbet') && theme?.isDark ? '#000000' : '#FFFFFF');
 
-  // Insets dynamiques pour adaptation parfaite mobile (notches, barres de gestes Android/iOS) et desktop
-  const androidBottomPad = Platform.OS === 'android' ? 12 : 0;
-  const bottomInset = insets.bottom > 0
-    ? Math.max(insets.bottom, androidBottomPad)
-    : (Platform.OS === 'ios' ? 20 : androidBottomPad);
-  const barHeight = 56 + bottomInset;
+  // Insets dynamiques unifiés pour tous les modèles d'iPhone (SE bouton Home = 0, Face ID X–16 Pro Max = insets.bottom) et Android
+  const bottomInset = bottomSafeInset;
+  const barHeight = bottomTabBarHeight;
+  const navIconSize = isNarrowPhone ? 19 : isProMaxPhone ? 22 : 21;
+  const centerCircleSize = isNarrowPhone ? 44 : isProMaxPhone ? 49 : 47;
+  const centerCircleTop = isNarrowPhone ? -11 : isProMaxPhone ? -13 : -12;
+  const centerTicketSize = isNarrowPhone ? 24 : isProMaxPhone ? 27 : 26;
+  const labelFontSize = isNarrowPhone ? 9.2 : Math.min(10.5, font(10));
 
   return (
     <View
@@ -191,6 +204,8 @@ export const PersistentBottomBar: React.FC<PersistentBottomBarProps> = ({
           borderTopWidth: 0,
           height: barHeight,
           paddingBottom: bottomInset,
+          paddingLeft: insets.left,
+          paddingRight: insets.right,
         },
         isFusedWithCouponSheet && {
           elevation: 0,
@@ -207,7 +222,7 @@ export const PersistentBottomBar: React.FC<PersistentBottomBarProps> = ({
           style={styles.tabItem}
           activeOpacity={0.75}
           onPress={() => handlePress('Populaire')}
-          accessibilityLabel="Populaire"
+          accessibilityLabel={t('nav.popular')}
           accessibilityRole="tab"
           accessibilityState={{ selected: isPopulaireActive }}
         >
@@ -215,20 +230,21 @@ export const PersistentBottomBar: React.FC<PersistentBottomBarProps> = ({
             <TintedNavIcon
               source={NAV_ICONS.populaire}
               color={isPopulaireActive ? activeColor : inactiveColor}
-              size={22}
+              size={navIconSize}
             />
           </View>
           <Text
             numberOfLines={1}
             adjustsFontSizeToFit
-            minimumFontScale={0.8}
+            minimumFontScale={0.78}
+            maxFontSizeMultiplier={1.15}
             style={[
               styles.tabLabel,
-              { fontSize: font(10.5), color: isPopulaireActive ? activeColor : inactiveColor },
+              { fontSize: labelFontSize, color: isPopulaireActive ? activeColor : inactiveColor },
               isPopulaireActive && [styles.activeTabLabel, { color: activeColor }],
             ]}
           >
-            Populaire
+            {t('nav.popular')}
           </Text>
         </TouchableOpacity>
 
@@ -237,7 +253,7 @@ export const PersistentBottomBar: React.FC<PersistentBottomBarProps> = ({
           style={styles.tabItem}
           activeOpacity={0.75}
           onPress={() => handlePress('Favoris')}
-          accessibilityLabel="Favoris"
+          accessibilityLabel={t('nav.favorites')}
           accessibilityRole="tab"
           accessibilityState={{ selected: isFavorisActive }}
         >
@@ -245,20 +261,21 @@ export const PersistentBottomBar: React.FC<PersistentBottomBarProps> = ({
             <TintedNavIcon
               source={NAV_ICONS.favoris}
               color={isFavorisActive ? activeColor : inactiveColor}
-              size={22}
+              size={navIconSize}
             />
           </View>
           <Text
             numberOfLines={1}
             adjustsFontSizeToFit
-            minimumFontScale={0.8}
+            minimumFontScale={0.78}
+            maxFontSizeMultiplier={1.15}
             style={[
               styles.tabLabel,
-              { fontSize: font(10.5), color: isFavorisActive ? activeColor : inactiveColor },
+              { fontSize: labelFontSize, color: isFavorisActive ? activeColor : inactiveColor },
               isFavorisActive && [styles.activeTabLabel, { color: activeColor }],
             ]}
           >
-            Favoris
+            {t('nav.favorites')}
           </Text>
         </TouchableOpacity>
 
@@ -267,30 +284,39 @@ export const PersistentBottomBar: React.FC<PersistentBottomBarProps> = ({
           style={styles.centerTabItem}
           activeOpacity={0.88}
           onPress={() => handlePress('CouponTab')}
-          accessibilityLabel="Coupon de pari"
+          accessibilityLabel={t('nav.coupon')}
           accessibilityRole="button"
         >
           <View
             style={[
               styles.centerCircle,
               {
+                top: centerCircleTop,
+                width: centerCircleSize,
+                height: centerCircleSize,
+                borderRadius: centerCircleSize / 2,
                 backgroundColor: centerBg,
                 shadowColor: centerBg,
-                borderColor: barBg,
+                borderColor:
+                  isOneXBetDark && isCouponActive ? '#FFFFFF' : barBg,
               },
             ]}
           >
             {isWinWin ? (
               <Image
                 source={NAV_ICONS.couponWinWin}
-                style={{ width: 52, height: 52, borderRadius: 26 }}
+                style={{
+                  width: centerCircleSize,
+                  height: centerCircleSize,
+                  borderRadius: centerCircleSize / 2,
+                }}
                 resizeMode="cover"
               />
             ) : (
               <TintedNavIcon
                 source={NAV_ICONS.coupon}
                 color={centerTint}
-                size={30}
+                size={centerTicketSize}
                 style={{ transform: [{ rotate: '-15deg' }] }}
               />
             )}
@@ -298,21 +324,22 @@ export const PersistentBottomBar: React.FC<PersistentBottomBarProps> = ({
             {/* Badge numérique orange réactif si événements actifs dans le coupon */}
             {couponCount > 0 && (
               <View style={styles.orangeBadge}>
-                <Text style={styles.orangeBadgeText}>{couponCount}</Text>
+                <Text style={styles.orangeBadgeText} maxFontSizeMultiplier={1.1}>{couponCount}</Text>
               </View>
             )}
           </View>
           <Text
             numberOfLines={1}
             adjustsFontSizeToFit
-            minimumFontScale={0.8}
+            minimumFontScale={0.78}
+            maxFontSizeMultiplier={1.15}
             style={[
               styles.tabLabel,
-              { fontSize: font(10.5), color: isCouponActive ? activeColor : inactiveColor },
+              { fontSize: labelFontSize, color: isCouponActive ? activeColor : inactiveColor },
               isCouponActive && [styles.activeTabLabel, { color: activeColor }],
             ]}
           >
-            Coupon
+            {t('nav.coupon')}
           </Text>
         </TouchableOpacity>
 
@@ -321,11 +348,11 @@ export const PersistentBottomBar: React.FC<PersistentBottomBarProps> = ({
           style={styles.tabItem}
           activeOpacity={0.75}
           onPress={() => handlePress('Historique')}
-          accessibilityLabel="Historique des paris"
+          accessibilityLabel={t('nav.history')}
           accessibilityRole="tab"
           accessibilityState={{ selected: isHistoriqueActive }}
         >
-          <HistoryTabIcon focused={isHistoriqueActive} />
+          <HistoryTabIcon focused={isHistoriqueActive} label={t('nav.history')} />
         </TouchableOpacity>
 
         {/* 5. Onglet Menu */}
@@ -333,7 +360,7 @@ export const PersistentBottomBar: React.FC<PersistentBottomBarProps> = ({
           style={styles.tabItem}
           activeOpacity={0.75}
           onPress={() => handlePress('Menu')}
-          accessibilityLabel="Menu"
+          accessibilityLabel={t('nav.menu')}
           accessibilityRole="tab"
           accessibilityState={{ selected: isMenuActive }}
         >
@@ -341,20 +368,21 @@ export const PersistentBottomBar: React.FC<PersistentBottomBarProps> = ({
             <TintedNavIcon
               source={NAV_ICONS.menu}
               color={isMenuActive ? activeColor : inactiveColor}
-              size={22}
+              size={navIconSize}
             />
           </View>
           <Text
             numberOfLines={1}
             adjustsFontSizeToFit
-            minimumFontScale={0.8}
+            minimumFontScale={0.78}
+            maxFontSizeMultiplier={1.15}
             style={[
               styles.tabLabel,
-              { fontSize: font(10.5), color: isMenuActive ? activeColor : inactiveColor },
+              { fontSize: labelFontSize, color: isMenuActive ? activeColor : inactiveColor },
               isMenuActive && [styles.activeTabLabel, { color: activeColor }],
             ]}
           >
-            Menu
+            {t('nav.menu')}
           </Text>
         </TouchableOpacity>
       </View>
@@ -416,18 +444,18 @@ const styles = StyleSheet.create({
   },
   centerCircle: {
     position: 'absolute',
-    top: -16,
-    width: 52,
-    height: 52,
-    borderRadius: 26,
+    top: -12,
+    width: 47,
+    height: 47,
+    borderRadius: 23.5,
     backgroundColor: '#243DB5',
-    borderWidth: 2,
+    borderWidth: 2.5,
     borderColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#243DB5',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.25,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.18,
     shadowRadius: 4,
     elevation: 4,
   },
@@ -435,9 +463,9 @@ const styles = StyleSheet.create({
     position: 'absolute',
     bottom: -2,
     right: -2,
-    minWidth: 18,
-    height: 18,
-    borderRadius: 9,
+    minWidth: 17,
+    height: 17,
+    borderRadius: 8.5,
     backgroundColor: '#EF4444',
     alignItems: 'center',
     justifyContent: 'center',
@@ -447,20 +475,20 @@ const styles = StyleSheet.create({
   },
   orangeBadgeText: {
     color: '#FFFFFF',
-    fontSize: 10,
+    fontSize: 9.5,
     fontWeight: '700',
     textAlign: 'center',
     fontFamily: Typography.fontFamily,
   },
   tabLabel: {
-    fontSize: 10.5,
-    fontWeight: '500',
+    fontSize: 10,
+    fontWeight: '400',
     letterSpacing: -0.1,
     textAlign: 'center',
     fontFamily: Typography.fontFamily,
   },
   activeTabLabel: {
-    fontWeight: '700',
+    fontWeight: '600',
   },
 });
 

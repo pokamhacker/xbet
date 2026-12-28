@@ -9,8 +9,23 @@ import {
 } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { useThemeStore } from '../../store/themeStore';
+import { getHeaderBgColor } from '../../theme/themes';
+import { useSyncModalTopSafeArea } from '../../utils/systemTopBar';
 import { useResponsive } from '../../utils/responsive';
-import { CreateCouponActionIcon } from '../common/CouponIcons';
+import { useTranslation } from '../../store/languageStore';
+import {
+  CreateCouponActionIcon,
+  OneXSaveActionIcon,
+  OneXLoadActionIcon,
+  OneXActionSlidersIcon,
+  OneXOutlineShareArrowIcon,
+} from '../common/CouponIcons';
+import {
+  isOneXBetTheme,
+  getOneXBetCouponPalette,
+  ONEXBET_FONT_FAMILY,
+  triggerLightHaptic,
+} from './oneXBetCouponTheme';
 
 interface CouponActionSheetProps {
   visible: boolean;
@@ -30,9 +45,120 @@ export const CouponActionSheet: React.FC<CouponActionSheetProps> = ({
   onLoadCoupon,
   onCreateCoupon,
   onShareCoupon,
+  theme,
 }) => {
-  const { currentTheme } = useThemeStore();
-  const { modalSheetStyle } = useResponsive();
+  const { currentTheme: storeTheme, currentBrand } = useThemeStore();
+  const { t } = useTranslation();
+  const currentTheme = theme || storeTheme;
+  const { modalSheetStyle, bottomSafeInset, isShortPhone } = useResponsive();
+  const isOneXBet = isOneXBetTheme(currentTheme, currentBrand);
+  useSyncModalTopSafeArea(
+    visible,
+    getHeaderBgColor(currentTheme),
+    currentTheme?.isDark ? 0.56 : 0.44
+  );
+
+  // =========================================================================
+  // DESIGN 1xBET EXCLUSIF (Fidèle à la Vidéo 00:02 - 00:03)
+  // =========================================================================
+  if (isOneXBet) {
+    const palette = getOneXBetCouponPalette(currentTheme);
+    const bottomPad = Math.max(isShortPhone ? 20 : 24, bottomSafeInset + 14);
+    const actionIconColor = palette.actionSheetIcon;
+
+    const oneXActions = [
+      {
+        id: 'save',
+        label: t('coupon.actionSave'),
+        onPress: () => {
+          triggerLightHaptic();
+          onClose();
+          setTimeout(() => onSaveCoupon(), 120);
+        },
+        renderIcon: () => <OneXSaveActionIcon size={22} color={actionIconColor} />,
+      },
+      {
+        id: 'load',
+        label: t('coupon.actionLoad'),
+        onPress: () => {
+          triggerLightHaptic();
+          onClose();
+          setTimeout(() => onLoadCoupon(), 120);
+        },
+        renderIcon: () => <OneXLoadActionIcon size={22} color={actionIconColor} />,
+      },
+      {
+        id: 'create',
+        label: t('coupon.actionCreate'),
+        onPress: () => {
+          triggerLightHaptic();
+          onClose();
+          setTimeout(() => onCreateCoupon(), 120);
+        },
+        renderIcon: () => <OneXActionSlidersIcon size={22} color={actionIconColor} />,
+      },
+      {
+        id: 'share',
+        label: t('coupon.actionShare'),
+        onPress: () => {
+          triggerLightHaptic();
+          onClose();
+          setTimeout(() => onShareCoupon(), 120);
+        },
+        renderIcon: () => <OneXOutlineShareArrowIcon size={22} color={actionIconColor} />,
+      },
+    ];
+
+    return (
+      <Modal
+        visible={visible}
+        transparent
+        animationType="slide"
+        onRequestClose={onClose}
+        statusBarTranslucent
+      >
+        <Pressable
+          style={[oneXStyles.backdrop, { backgroundColor: palette.backdrop }]}
+          onPress={onClose}
+        >
+          <Pressable
+            style={[
+              oneXStyles.sheetContainer,
+              modalSheetStyle,
+              { backgroundColor: palette.sheetBodyBg, paddingBottom: bottomPad },
+            ]}
+            onPress={(e) => e.stopPropagation()}
+          >
+            <Text style={[oneXStyles.sheetTitle, { color: palette.textPrimary }]}>
+              {t('coupon.chooseAction')}
+            </Text>
+
+            <View style={oneXStyles.actionsList}>
+              {oneXActions.map((item) => (
+                <TouchableOpacity
+                  key={item.id}
+                  style={oneXStyles.actionRow}
+                  activeOpacity={0.68}
+                  onPress={item.onPress}
+                  accessibilityRole="button"
+                  accessibilityLabel={item.label}
+                >
+                  <View style={oneXStyles.iconBox}>{item.renderIcon()}</View>
+                  <Text style={[oneXStyles.actionLabel, { color: palette.textPrimary }]}>
+                    {item.label}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
+    );
+  }
+
+  // =========================================================================
+  // AUTRES THÈMES (INCHANGÉS)
+  // =========================================================================
   const isDark = currentTheme.isDark;
   const isMelbet = currentTheme.name.toLowerCase().includes('melbet');
 
@@ -154,17 +280,14 @@ export const CouponActionSheet: React.FC<CouponActionSheetProps> = ({
           style={[styles.sheetContainer, modalSheetStyle, { backgroundColor: sheetBg }]}
           onPress={(e) => e.stopPropagation()}
         >
-          {/* Poignée supérieure */}
           <View style={styles.handleWrapper}>
             <View style={[styles.handle, { backgroundColor: handleColor }]} />
           </View>
 
-          {/* Titre centré */}
           <Text style={[styles.sheetTitle, { color: titleColor }]}>
             Choisissez une action
           </Text>
 
-          {/* Liste des 4 actions */}
           <View style={styles.actionsList}>
             {actions.map((item, idx) => (
               <React.Fragment key={item.id}>
@@ -191,6 +314,57 @@ export const CouponActionSheet: React.FC<CouponActionSheetProps> = ({
     </Modal>
   );
 };
+
+const oneXStyles = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    zIndex: 99999,
+  },
+  sheetContainer: {
+    width: '100%',
+    borderTopLeftRadius: 18,
+    borderTopRightRadius: 18,
+    paddingTop: 22,
+    paddingHorizontal: 18,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: -6 },
+    shadowOpacity: 0.14,
+    shadowRadius: 16,
+    elevation: 14,
+  },
+  sheetTitle: {
+    fontFamily: ONEXBET_FONT_FAMILY,
+    fontSize: 18.5,
+    fontWeight: '700',
+    textAlign: 'center',
+    marginBottom: 16,
+    letterSpacing: -0.2,
+  },
+  actionsList: {
+    width: '100%',
+  },
+  actionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 14,
+  },
+  iconBox: {
+    width: 26,
+    height: 26,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 15,
+  },
+  actionLabel: {
+    fontFamily: ONEXBET_FONT_FAMILY,
+    fontSize: 16,
+    fontWeight: '400',
+    flex: 1,
+    letterSpacing: -0.15,
+  },
+});
 
 const styles = StyleSheet.create({
   backdrop: {

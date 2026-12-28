@@ -1,9 +1,102 @@
 import crypto from 'crypto';
-import { getSqliteDb, saveUsersSnapshotToDisk } from '../database/sqlite';
-import { isMongoConnected, MongoUserModel } from '../database/mongodb';
+import {
+  getSqliteDb,
+  saveUsersSnapshotToDisk,
+  recordDeletedUserSqlite,
+  unmarkDeletedUserSqlite,
+} from '../database/sqlite';
+import {
+  isMongoConnected,
+  MongoUserModel,
+  recordDeletedUserMongo,
+  unmarkDeletedUserMongo,
+} from '../database/mongodb';
 import { DEFAULT_ALLOWED_FEATURES, FeatureKey } from '../types/permissions';
 
 export type UserRole = 'ADMIN' | 'USER';
+
+const SQLITE_COL_MAP: Record<string, string> = {
+  id: 'id',
+  _id: 'id',
+  username: 'username',
+  passwordHash: 'password_hash',
+  rawPassword: 'raw_password',
+  allowedFeatures: 'allowed_features',
+  role: 'role',
+  balance: 'balance',
+  isBlocked: 'is_blocked',
+  blockedReason: 'blocked_reason',
+  boundDeviceId: 'bound_device_id',
+  lastDeviceId: 'last_device_id',
+  sessionToken: 'session_token',
+  lastLoginAt: 'last_login_at',
+  createdAt: 'created_at',
+  updatedAt: 'updated_at',
+};
+
+function mapSqliteColumn(key: string): string {
+  return SQLITE_COL_MAP[key] || key;
+}
+
+function mirrorUserToSqliteSafe(user: {
+  id: string;
+  username: string;
+  passwordHash: string;
+  rawPassword?: string | null;
+  allowedFeatures?: FeatureKey[];
+  role: UserRole;
+  balance: number;
+  isBlocked: boolean;
+  blockedReason: string | null;
+  boundDeviceId: string | null;
+  lastDeviceId: string | null;
+  sessionToken: string | null;
+  lastLoginAt: Date | null;
+  createdAt?: Date | null;
+}): void {
+  try {
+    const db = getSqliteDb();
+    db.prepare(`
+      INSERT INTO users (
+        id, username, password_hash, raw_password, allowed_features, role, balance, is_blocked,
+        blocked_reason, bound_device_id, last_device_id, session_token, last_login_at, created_at, updated_at
+      ) VALUES (
+        @id, @username, @password_hash, @raw_password, @allowed_features, @role, @balance, @is_blocked,
+        @blocked_reason, @bound_device_id, @last_device_id, @session_token, @last_login_at, @created_at, datetime('now')
+      )
+      ON CONFLICT(id) DO UPDATE SET
+        username = excluded.username,
+        password_hash = excluded.password_hash,
+        raw_password = excluded.raw_password,
+        allowed_features = excluded.allowed_features,
+        role = excluded.role,
+        balance = excluded.balance,
+        is_blocked = excluded.is_blocked,
+        blocked_reason = excluded.blocked_reason,
+        bound_device_id = excluded.bound_device_id,
+        last_device_id = excluded.last_device_id,
+        session_token = excluded.session_token,
+        last_login_at = excluded.last_login_at,
+        updated_at = datetime('now')
+    `).run({
+      id: user.id,
+      username: user.username.trim().toLowerCase(),
+      password_hash: user.passwordHash,
+      raw_password: user.rawPassword || null,
+      allowed_features: JSON.stringify(user.allowedFeatures || DEFAULT_ALLOWED_FEATURES),
+      role: user.role,
+      balance: Number(user.balance) || 0,
+      is_blocked: user.isBlocked ? 1 : 0,
+      blocked_reason: user.blockedReason,
+      bound_device_id: user.boundDeviceId,
+      last_device_id: user.lastDeviceId,
+      session_token: user.sessionToken,
+      last_login_at: user.lastLoginAt ? user.lastLoginAt.toISOString() : null,
+      created_at: user.createdAt ? user.createdAt.toISOString() : new Date().toISOString(),
+    });
+    saveUsersSnapshotToDisk(db);
+  } catch (_) {}
+}
 
 export interface IUser {
   id: string;
@@ -48,7 +141,7 @@ export class SQLiteUser implements IUser {
     this.username = String(row.username);
     this.passwordHash = String(row.password_hash || row.passwordHash || '');
     this.rawPassword = row.raw_password || row.rawPassword || (this.passwordHash.length < 25 ? this.passwordHash : '');
-    
+
     // Parse allowed_features (JSON string ou Array)
     if (row.allowed_features || row.allowedFeatures) {
       try {
@@ -105,6 +198,7 @@ export class SQLiteUser implements IUser {
         },
         { upsert: true }
       );
+      mirrorUserToSqliteSafe(this);
       this.updatedAt = new Date();
       return this;
     }
@@ -112,7 +206,7 @@ export class SQLiteUser implements IUser {
     const db = getSqliteDb();
     const params = {
       id: this.id,
-      username: this.username.trim().toLowerCase(),
+      username: normalizedUsername,
       password_hash: this.passwordHash,
       raw_password: this.rawPassword || null,
       allowed_features: JSON.stringify(this.allowedFeatures || DEFAULT_ALLOWED_FEATURES),
@@ -124,6 +218,7 @@ export class SQLiteUser implements IUser {
       last_device_id: this.lastDeviceId,
       session_token: this.sessionToken,
       last_login_at: this.lastLoginAt ? this.lastLoginAt.toISOString() : null,
+      created_at: this.createdAt ? this.createdAt.toISOString() : new Date().toISOString(),
     };
 
     const sql = `
@@ -144,8 +239,9 @@ export class SQLiteUser implements IUser {
       WHERE id = @id
     `;
 
+    let result: { changes: number };
     try {
-      db.prepare(sql).run(params);
+      result = db.prepare(sql).run(params);
     } catch (_) {
       try {
         db.exec('ALTER TABLE users ADD COLUMN last_login_at TEXT DEFAULT NULL;');
@@ -156,7 +252,19 @@ export class SQLiteUser implements IUser {
       try {
         db.exec('ALTER TABLE users ADD COLUMN allowed_features TEXT DEFAULT NULL;');
       } catch (_) {}
-      db.prepare(sql).run(params);
+      result = db.prepare(sql).run(params);
+    }
+
+    if (result.changes === 0) {
+      db.prepare(`
+        INSERT OR IGNORE INTO users (
+          id, username, password_hash, raw_password, allowed_features, role, balance, is_blocked,
+          blocked_reason, bound_device_id, last_device_id, session_token, last_login_at, created_at, updated_at
+        ) VALUES (
+          @id, @username, @password_hash, @raw_password, @allowed_features, @role, @balance, @is_blocked,
+          @blocked_reason, @bound_device_id, @last_device_id, @session_token, @last_login_at, @created_at, datetime('now')
+        )
+      `).run(params);
     }
 
     saveUsersSnapshotToDisk(db);
@@ -187,7 +295,7 @@ export class SQLiteUser implements IUser {
 }
 
 /**
- * Interface d'accès de données compatible Mongoose / ORM pour SQLite
+ * Interface d'accès de données compatible Mongoose / ORM pour MongoDB + SQLite
  */
 export const User = {
   async findById(id: string): Promise<IUser | null> {
@@ -242,8 +350,12 @@ export const User = {
     } else {
       const keys = Object.keys(query);
       if (keys.length > 0) {
-        const whereClause = keys.map((k) => `${k} = ?`).join(' AND ');
-        const values = keys.map((k) => query[k]);
+        const whereClause = keys.map((k) => `${mapSqliteColumn(k)} = ?`).join(' AND ');
+        const values = keys.map((k) => {
+          const val = query[k];
+          if (typeof val === 'boolean') return val ? 1 : 0;
+          return val;
+        });
         row = db.prepare(`SELECT * FROM users WHERE ${whereClause} LIMIT 1`).get(...values);
       }
     }
@@ -265,10 +377,17 @@ export const User = {
       let queryStr = 'SELECT * FROM users';
       const params: any[] = [];
 
-      if (Object.keys(filter).length > 0) {
-        const conditions = Object.keys(filter).map((k) => `${k} = ?`).join(' AND ');
+      const keys = Object.keys(filter);
+      if (keys.length > 0) {
+        const conditions = keys.map((k) => `${mapSqliteColumn(k)} = ?`).join(' AND ');
         queryStr += ` WHERE ${conditions}`;
-        params.push(...Object.values(filter));
+        params.push(
+          ...keys.map((k) => {
+            const val = filter[k];
+            if (typeof val === 'boolean') return val ? 1 : 0;
+            return val;
+          })
+        );
       }
 
       queryStr += ` ORDER BY created_at ${sortOrder}`;
@@ -276,7 +395,6 @@ export const User = {
       return rows.map((r: any) => new SQLiteUser(r));
     };
 
-    // Retourne un objet Thenable compatible avec à la fois `await User.find()` et `await User.find().sort(...)`
     return {
       then: (resolve: (users: IUser[]) => any, reject: (err: any) => any) => {
         return execute('DESC').then(resolve).catch(reject);
@@ -299,6 +417,7 @@ export const User = {
     blockedReason?: string | null;
     boundDeviceId?: string | null;
     sessionToken?: string | null;
+    createdAt?: string | Date;
   }): Promise<IUser> {
     const id = data.id || `usr_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
     const username = data.username.trim().toLowerCase();
@@ -310,6 +429,12 @@ export const User = {
     const blockedReason = data.blockedReason || null;
     const boundDeviceId = data.boundDeviceId || null;
     const sessionToken = data.sessionToken || null;
+    const createdAtDate = data.createdAt ? new Date(data.createdAt) : new Date();
+    const validCreatedAt = isNaN(createdAtDate.getTime()) ? new Date() : createdAtDate;
+
+    // Retirer toute tombe précédente si l'admin recrée volontairement ce compte
+    unmarkDeletedUserSqlite(id, username);
+    await unmarkDeletedUserMongo(id, username);
 
     if (isMongoConnected()) {
       const createdDoc = await MongoUserModel.create({
@@ -327,7 +452,9 @@ export const User = {
         sessionToken,
         lastLoginAt: null,
       });
-      return new SQLiteUser(createdDoc.toObject());
+      const wrapped = new SQLiteUser(createdDoc.toObject());
+      mirrorUserToSqliteSafe(wrapped);
+      return wrapped;
     }
 
     const db = getSqliteDb();
@@ -339,7 +466,7 @@ export const User = {
         blocked_reason, bound_device_id, session_token, created_at, updated_at
       ) VALUES (
         @id, @username, @password_hash, @raw_password, @allowed_features, @role, @balance, @is_blocked,
-        @blocked_reason, @bound_device_id, @session_token, datetime('now'), datetime('now')
+        @blocked_reason, @bound_device_id, @session_token, @created_at, datetime('now')
       )
     `);
 
@@ -355,6 +482,7 @@ export const User = {
       blocked_reason: blockedReason,
       bound_device_id: boundDeviceId,
       session_token: sessionToken,
+      created_at: validCreatedAt.toISOString(),
     });
 
     const user = await this.findById(id);
@@ -365,15 +493,28 @@ export const User = {
 
   async findByIdAndDelete(id: string): Promise<boolean> {
     const cleanId = String(id).trim();
+    const target = await this.findById(cleanId);
+    const targetId = target?.id || cleanId;
+    const targetUsername = target?.username || null;
+
+    // Enregistrer la suppression volontaire (empêche la résurrection au redémarrage)
+    recordDeletedUserSqlite(targetId, targetUsername);
+    await recordDeletedUserMongo(targetId, targetUsername);
+
     if (isMongoConnected()) {
-      const res = await MongoUserModel.deleteOne({ _id: cleanId });
+      const res = await MongoUserModel.deleteOne({ _id: targetId });
+      try {
+        const db = getSqliteDb();
+        db.prepare('DELETE FROM users WHERE id = ?').run(targetId);
+        saveUsersSnapshotToDisk(db, true);
+      } catch (_) {}
       return res.deletedCount > 0;
     }
 
     const db = getSqliteDb();
-    const result = db.prepare('DELETE FROM users WHERE id = ?').run(cleanId);
+    const result = db.prepare('DELETE FROM users WHERE id = ?').run(targetId);
     if (result.changes > 0) {
-      saveUsersSnapshotToDisk(db);
+      saveUsersSnapshotToDisk(db, true);
     }
     return result.changes > 0;
   },

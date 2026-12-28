@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -8,11 +8,34 @@ import {
   Platform,
   Animated,
   Easing,
+  PanResponder,
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
 } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
+import { Ionicons } from '@expo/vector-icons';
 import { useThemeStore } from '../../store/themeStore';
+import { useResponsive } from '../../utils/responsive';
+import { useTranslation } from '../../store/languageStore';
 import { BetLayersIcon } from '../icons/BetLayersIcon';
+import {
+  DiagonalCouponTicketIcon,
+  SettingsGearFilledIcon,
+} from '../common/CouponIcons';
 import { formatCleanOdds } from '../../utils/oddsFormatter';
+import {
+  isOneXBetTheme,
+  getOneXBetCouponPalette,
+  formatOneXBetAmount,
+  ONEXBET_MIN_STAKE,
+  ONEXBET_MAX_STAKE,
+  ONEXBET_QUICK_STAKES,
+  ONEXBET_FONT_FAMILY,
+  ONEXBET_NUM_STYLES,
+  triggerLightHaptic,
+  triggerMediumHaptic,
+} from './oneXBetCouponTheme';
 
 export interface BetBottomSheetProps {
   eventsCount: number;
@@ -24,15 +47,22 @@ export interface BetBottomSheetProps {
   isExpanded: boolean;
   onToggleExpand: () => void;
   onPlaceBet: () => void;
+  onInstantBet?: (amount: number) => void;
   onOpenDeposit: () => void;
+  onOpenOddsSettings?: () => void;
+  onOpenAdvancebet?: () => void;
   betTab: 'Mise' | 'Code promo' | 'Cote de référence';
   onBetTabChange: (tab: 'Mise' | 'Code promo' | 'Cote de référence') => void;
   promoCode: string;
   onPromoCodeChange: (code: string) => void;
+  referenceOdd?: string;
+  onReferenceOddChange?: (val: string) => void;
   oddsPolicy: 'ask' | 'up' | 'any';
   onOddsPolicyChange: (policy: 'ask' | 'up' | 'any') => void;
   oddsTrend?: 'up' | 'down' | 'stable';
   previousTotalOdds?: string | null;
+  isPlacingBet?: boolean;
+  betError?: string | null;
   theme?: any;
 }
 
@@ -49,7 +79,6 @@ const formatWithSpacesAndDot = (val: number): string => {
 };
 
 const formatExactBalance = (val: number): string => formatWithSpacesAndDot(val);
-
 const formatExactPayout = (val: number): string => formatWithSpacesAndDot(val);
 
 export const BetBottomSheet: React.FC<BetBottomSheetProps> = ({
@@ -62,33 +91,785 @@ export const BetBottomSheet: React.FC<BetBottomSheetProps> = ({
   isExpanded,
   onToggleExpand,
   onPlaceBet,
+  onInstantBet,
   onOpenDeposit,
+  onOpenOddsSettings,
+  onOpenAdvancebet,
   betTab,
   onBetTabChange,
   promoCode,
   onPromoCodeChange,
+  referenceOdd = '',
+  onReferenceOddChange,
   oddsPolicy,
   onOddsPolicyChange,
   oddsTrend = 'stable',
   previousTotalOdds = null,
+  isPlacingBet = false,
+  betError = null,
+  theme,
 }) => {
-  const { currentTheme } = useThemeStore();
-  const isDark = currentTheme.isDark;
-  const isMelbet = currentTheme.name.toLowerCase().includes('melbet');
+  const { currentTheme: storeTheme, currentBrand } = useThemeStore();
+  const { t } = useTranslation();
+  const {
+    height: viewportHeight,
+    isNarrowPhone,
+    isShortPhone,
+    isProMaxPhone,
+    topSafeInset,
+    bottomTabBarHeight,
+    horizontalPadding,
+  } = useResponsive();
+  const currentTheme = theme || storeTheme;
+  const isOneXBet = isOneXBetTheme(currentTheme, currentBrand);
 
-  // Animation fluide d'ouverture/fermeture
   const expandAnim = useRef(new Animated.Value(isExpanded ? 1 : 0)).current;
+  const pariScaleAnim = useRef(new Animated.Value(1)).current;
+  const [isStakeFocused, setIsStakeFocused] = useState(false);
+
+  const isExpandedRef = useRef(isExpanded);
+  const onToggleExpandRef = useRef(onToggleExpand);
+  useEffect(() => {
+    isExpandedRef.current = isExpanded;
+    onToggleExpandRef.current = onToggleExpand;
+  }, [isExpanded, onToggleExpand]);
 
   useEffect(() => {
     Animated.timing(expandAnim, {
       toValue: isExpanded ? 1 : 0,
-      duration: 220,
+      duration: 210,
       easing: Easing.out(Easing.cubic),
       useNativeDriver: false,
     }).start();
   }, [isExpanded, expandAnim]);
 
-  // Couleurs calibrées dynamiquement (Melbet & 1xBet, Sombre & Clair)
+  // Geste glisser haut/bas sur la poignée du panneau 1xBet
+  const panResponder = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_, gesture) =>
+        Math.abs(gesture.dy) > 10 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
+      onPanResponderRelease: (_, gesture) => {
+        if (gesture.dy < -24 && !isExpandedRef.current) {
+          triggerLightHaptic();
+          onToggleExpandRef.current();
+        } else if (gesture.dy > 24 && isExpandedRef.current) {
+          triggerLightHaptic();
+          onToggleExpandRef.current();
+        }
+      },
+    })
+  ).current;
+
+  const animatePariPressIn = () => {
+    Animated.spring(pariScaleAnim, {
+      toValue: 0.975,
+      useNativeDriver: true,
+      speed: 40,
+      bounciness: 0,
+    }).start();
+  };
+
+  const animatePariPressOut = () => {
+    Animated.spring(pariScaleAnim, {
+      toValue: 1,
+      useNativeDriver: true,
+      speed: 28,
+      bounciness: 4,
+    }).start();
+  };
+
+  const handleCycleOddsPolicy = () => {
+    triggerLightHaptic();
+    if (onOpenOddsSettings) {
+      onOpenOddsSettings();
+      return;
+    }
+    const nextPolicy =
+      oddsPolicy === 'ask' ? 'up' : oddsPolicy === 'up' ? 'any' : 'ask';
+    onOddsPolicyChange(nextPolicy);
+  };
+
+  // =========================================================================
+  // DESIGN 1xBET EXCLUSIF (Fidèle à Capture 2 + Vidéo 00:00 à 00:11)
+  // =========================================================================
+  if (isOneXBet) {
+    const palette = getOneXBetCouponPalette(currentTheme);
+
+    const oddsDisplayColor =
+      oddsTrend === 'up'
+        ? palette.accentGreen
+        : oddsTrend === 'down'
+          ? palette.accentRed
+          : palette.textPrimary;
+
+    const oddsPolicyTextLower =
+      oddsPolicy === 'ask'
+        ? t('coupon.policyAsk')
+        : oddsPolicy === 'up'
+          ? t('coupon.policyUp')
+          : t('coupon.policyAny');
+
+    const parsedTotalOdds = parseFloat(String(totalOdds).replace(',', '.')) || 1;
+    const effectiveRefOddStr =
+      referenceOdd && referenceOdd.trim().length > 0
+        ? referenceOdd
+        : formatCleanOdds(parsedTotalOdds);
+
+    // Validation en temps réel sur la mise
+    let inlineValidationError: string | null = betError || null;
+    if (!inlineValidationError && betTab === 'Mise' && isExpanded) {
+      if (stake > 0 && stake < ONEXBET_MIN_STAKE) {
+        inlineValidationError = t('coupon.minStakeError', {
+          amount: formatOneXBetAmount(ONEXBET_MIN_STAKE),
+        });
+      } else if (stake > ONEXBET_MAX_STAKE) {
+        inlineValidationError = t('coupon.maxStakeError', {
+          amount: formatOneXBetAmount(ONEXBET_MAX_STAKE),
+        });
+      } else if (stake > userBalance) {
+        inlineValidationError = t('coupon.insufficientBalance');
+      }
+    }
+
+    const handleDecrementStake = () => {
+      triggerLightHaptic();
+      const step = stake > 2000 ? 500 : stake > 500 ? 100 : 50;
+      const next = Math.max(ONEXBET_MIN_STAKE, (stake || ONEXBET_MIN_STAKE) - step);
+      onStakeChange(next);
+    };
+
+    const handleIncrementStake = () => {
+      triggerLightHaptic();
+      const step = stake >= 2000 ? 500 : 100;
+      const base = stake < ONEXBET_MIN_STAKE ? ONEXBET_MIN_STAKE : stake;
+      const next = Math.min(ONEXBET_MAX_STAKE, base + step);
+      onStakeChange(next);
+    };
+
+    const handleStepRefOdd = (delta: number) => {
+      triggerLightHaptic();
+      const currentVal = parseFloat(effectiveRefOddStr.replace(',', '.')) || parsedTotalOdds;
+      const nextVal = Math.max(1.01, Math.round((currentVal + delta) * 100) / 100);
+      onReferenceOddChange?.(formatCleanOdds(nextVal));
+    };
+
+    const handleCollapsedPariPress = () => {
+      triggerMediumHaptic();
+      onToggleExpand();
+    };
+
+    const handleExpandedPariPress = () => {
+      if (isPlacingBet) return;
+      triggerMediumHaptic();
+      onPlaceBet();
+    };
+
+    const handleQuickBetPress = (amount: number) => {
+      if (isPlacingBet) return;
+      triggerMediumHaptic();
+      if (onInstantBet) {
+        onInstantBet(amount);
+      } else {
+        onStakeChange(amount);
+        onPlaceBet();
+      }
+    };
+
+    return (
+      <View
+        style={[
+          oneXStyles.outerSheet,
+          {
+            backgroundColor: palette.sheetHeaderBg,
+            shadowColor: palette.cardShadow,
+            borderTopColor: palette.isDark ? palette.cardBorder : 'rgba(11, 44, 77, 0.08)',
+          },
+        ]}
+      >
+        {/* Zone supérieure amovible (Poignée + Résumé + Engrenage) */}
+        <View {...panResponder.panHandlers}>
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={() => {
+              triggerLightHaptic();
+              onToggleExpand();
+            }}
+            style={oneXStyles.handleWrap}
+            accessibilityRole="button"
+            accessibilityLabel={isExpanded ? 'Réduire le panneau de mise' : 'Déplier le panneau de mise'}
+          >
+            <View style={[oneXStyles.handleBar, { backgroundColor: palette.sheetHandle }]} />
+          </TouchableOpacity>
+
+          <View style={oneXStyles.summaryHeaderRow}>
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => {
+                triggerLightHaptic();
+                onToggleExpand();
+              }}
+              style={oneXStyles.summaryLeftCol}
+            >
+              {/* Ligne 1 : Ticket incliné + nombre de sélections */}
+              <View style={oneXStyles.countLine}>
+                <DiagonalCouponTicketIcon size={16} color={palette.headerIcon} />
+                <Text style={[oneXStyles.countText, { color: palette.textPrimary }]}>
+                  {eventsCount}
+                </Text>
+              </View>
+
+              {/* Ligne 2 : Cotes: 223.385 */}
+              <View style={oneXStyles.oddsLine}>
+                <Text style={[oneXStyles.oddsLabel, { color: palette.textSecondary }]}>
+                  {`${t('common.odds')}: `}
+                </Text>
+                {previousTotalOdds && oddsTrend !== 'stable' && (
+                  <Text style={[oneXStyles.prevOddsStrike, { color: palette.textMuted }]}>
+                    {formatCleanOdds(previousTotalOdds)}
+                  </Text>
+                )}
+                {oddsTrend !== 'stable' && (
+                  <Text style={[oneXStyles.oddsArrow, { color: oddsDisplayColor }]}>
+                    {oddsTrend === 'up' ? '▲' : '▼'}
+                  </Text>
+                )}
+                <Text style={[oneXStyles.oddsValue, { color: oddsDisplayColor }]}>
+                  {formatCleanOdds(totalOdds)}
+                </Text>
+              </View>
+
+              {/* Ligne 3 : Si la cote change: me demander de confirmer */}
+              <Text
+                style={[oneXStyles.policyLine, { color: palette.textSecondary }]}
+                numberOfLines={1}
+              >
+                {`${t('coupon.oddsChangePrefix')} `}
+                <Text style={[oneXStyles.policyValue, { color: palette.textSecondary }]}>
+                  {oddsPolicyTextLower}
+                </Text>
+              </Text>
+            </TouchableOpacity>
+
+            {/* Bouton Paramètres (Engrenage bleu sur carré blanc arrondi) */}
+            <TouchableOpacity
+              activeOpacity={0.75}
+              onPress={handleCycleOddsPolicy}
+              style={[
+                oneXStyles.settingsSquareBtn,
+                {
+                  backgroundColor: palette.settingsBtnBg,
+                  shadowColor: palette.cardShadow,
+                },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Paramètres de changement de cote"
+            >
+              <SettingsGearFilledIcon size={19.5} color={palette.primaryBlue} />
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        {/* Carte blanche inférieure (Repliée : Bouton Pari | Dépliée : Onglets + Solde + Mise + Paris rapides) */}
+        <View
+          style={[
+            oneXStyles.whiteActionPanel,
+            {
+              backgroundColor: palette.sheetBodyBg,
+              paddingHorizontal: isNarrowPhone ? 12 : isProMaxPhone ? 15 : 14,
+              paddingTop: isShortPhone ? 10 : 12,
+              paddingBottom: isExpanded ? (isShortPhone ? 11 : 14) : isShortPhone ? 14 : 18,
+            },
+          ]}
+        >
+          {!isExpanded ? (
+            <Animated.View style={{ transform: [{ scale: pariScaleAnim }] }}>
+              <Pressable
+                onPressIn={animatePariPressIn}
+                onPressOut={animatePariPressOut}
+                onPress={handleCollapsedPariPress}
+                style={[
+                  oneXStyles.greenPariBtn,
+                  {
+                    backgroundColor: palette.accentGreen,
+                    height: isShortPhone ? 41 : 44,
+                  },
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel="Ouvrir le panneau de pari"
+              >
+                <Text style={oneXStyles.greenPariBtnText} maxFontSizeMultiplier={1.15}>
+                  {t('coupon.betButton')}
+                </Text>
+              </Pressable>
+            </Animated.View>
+          ) : (
+            <Animated.View style={{ opacity: expandAnim }}>
+              <ScrollView
+                style={{
+                  maxHeight: Math.max(
+                    230,
+                    viewportHeight - topSafeInset - bottomTabBarHeight - (isShortPhone ? 155 : 190)
+                  ),
+                }}
+                bounces={false}
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+              >
+              {/* 1. Trois onglets pill séparés : Mise | Code promo | Cote de référence */}
+              <View style={[oneXStyles.tabsRow, isShortPhone && { marginBottom: 9, gap: 6 }]}>
+                {(['Mise', 'Code promo', 'Cote de référence'] as const).map((tab) => {
+                  const active = betTab === tab;
+                  const tabFlex =
+                    tab === 'Cote de référence'
+                      ? isNarrowPhone || isShortPhone
+                        ? 1.28
+                        : 1.2
+                      : tab === 'Code promo'
+                        ? 0.98
+                        : 0.84;
+                  return (
+                    <TouchableOpacity
+                      key={tab}
+                      activeOpacity={0.82}
+                      onPress={() => {
+                        triggerLightHaptic();
+                        onBetTabChange(tab);
+                      }}
+                      style={[
+                        oneXStyles.tabPill,
+                        {
+                          flex: tabFlex,
+                          height: isShortPhone ? 32 : 34,
+                          backgroundColor: active ? palette.primaryBlue : palette.softBlueBg,
+                        },
+                      ]}
+                      accessibilityRole="tab"
+                      accessibilityState={{ selected: active }}
+                    >
+                      <Text
+                        style={[
+                          oneXStyles.tabPillText,
+                          {
+                            color: active ? '#FFFFFF' : palette.softBlueText,
+                            fontWeight: active ? '600' : '500',
+                            fontSize: isNarrowPhone ? 11.5 : 12.5,
+                          },
+                        ]}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.78}
+                        maxFontSizeMultiplier={1.12}
+                      >
+                        {tab === 'Mise'
+                          ? t('coupon.tabStake')
+                          : tab === 'Code promo'
+                            ? t('coupon.tabPromo')
+                            : t('coupon.tabRefOdd')}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              {/* 2. Ligne Solde (+ vert + montant ⌄) | Advancebet (?) */}
+              <View style={oneXStyles.balanceRow}>
+                <TouchableOpacity
+                  activeOpacity={0.78}
+                  onPress={() => {
+                    triggerLightHaptic();
+                    onOpenDeposit();
+                  }}
+                  style={oneXStyles.balanceLeft}
+                  accessibilityRole="button"
+                  accessibilityLabel="Recharger le solde"
+                >
+                  <View
+                    style={[
+                      oneXStyles.smallGreenPlus,
+                      { backgroundColor: palette.accentGreen },
+                    ]}
+                  >
+                    <Svg width={13} height={13} viewBox="0 0 24 24" fill="none">
+                      <Path
+                        d="M12 5V19M5 12H19"
+                        stroke="#FFFFFF"
+                        strokeWidth={2.8}
+                        strokeLinecap="round"
+                      />
+                    </Svg>
+                  </View>
+                  <Text
+                    style={[oneXStyles.balanceAmountText, { color: palette.textPrimary }]}
+                    numberOfLines={1}
+                  >
+                    {formatOneXBetAmount(userBalance)}
+                  </Text>
+                  <Ionicons
+                    name="chevron-down"
+                    size={14}
+                    color={palette.textSecondary}
+                    style={{ marginLeft: 4 }}
+                  />
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  activeOpacity={0.75}
+                  onPress={() => {
+                    triggerLightHaptic();
+                    onOpenAdvancebet?.();
+                  }}
+                  style={oneXStyles.advancebetRight}
+                  accessibilityRole="button"
+                  accessibilityLabel="Informations Advancebet"
+                >
+                  <Text style={[oneXStyles.advancebetText, { color: palette.textPrimary }]}>
+                    {t('coupon.advancebet')}
+                  </Text>
+                  <View style={oneXStyles.questionBadge}>
+                    <Text style={oneXStyles.questionBadgeText}>?</Text>
+                  </View>
+                </TouchableOpacity>
+              </View>
+
+              {/* 3. Contenu selon l'onglet actif */}
+              {betTab === 'Mise' && (
+                <>
+                  {/* Stepper de mise centré : − | 500 ₣ / 90 ₣ - 1 740 000 ₣ | + */}
+                  <View
+                    style={[
+                      oneXStyles.stakeBox,
+                      {
+                        backgroundColor: palette.recessedBg,
+                        borderColor: inlineValidationError
+                          ? palette.accentRed
+                          : isStakeFocused
+                            ? palette.primaryBlue
+                            : 'transparent',
+                      },
+                    ]}
+                  >
+                    <TouchableOpacity
+                      activeOpacity={0.65}
+                      onPress={handleDecrementStake}
+                      style={oneXStyles.stepperSideBtn}
+                      accessibilityRole="button"
+                      accessibilityLabel="Diminuer la mise"
+                    >
+                      <Text style={[oneXStyles.stepperMinusText, { color: palette.textSecondary }]}>
+                        −
+                      </Text>
+                    </TouchableOpacity>
+
+                    <View style={oneXStyles.stakeCenterStack}>
+                      <View style={oneXStyles.stakeInputLine}>
+                        <TextInput
+                          style={[
+                            oneXStyles.stakeNumberInput,
+                            {
+                              color: palette.textPrimary,
+                              width: Math.max(
+                                30,
+                                Math.min(
+                                  148,
+                                  ((isStakeFocused
+                                    ? stake > 0
+                                      ? String(stake)
+                                      : ''
+                                    : stake > 0
+                                      ? formatOneXBetAmount(stake, { includeCurrency: false })
+                                      : ''
+                                  ).length || 1) *
+                                    11.2 +
+                                    10
+                                )
+                              ),
+                            },
+                            Platform.OS === 'web' && ({ outlineStyle: 'none' } as any),
+                          ]}
+                          keyboardType="numeric"
+                          returnKeyType="done"
+                          value={
+                            stake > 0
+                              ? isStakeFocused
+                                ? String(stake)
+                                : formatOneXBetAmount(stake, { includeCurrency: false })
+                              : ''
+                          }
+                          placeholder="0"
+                          placeholderTextColor={palette.textMuted}
+                          onFocus={() => setIsStakeFocused(true)}
+                          onBlur={() => setIsStakeFocused(false)}
+                          onChangeText={(txt) => {
+                            const cleaned = txt.replace(/[^0-9]/g, '');
+                            const num = cleaned ? parseInt(cleaned, 10) : 0;
+                            onStakeChange(Number.isNaN(num) ? 0 : num);
+                          }}
+                          selectTextOnFocus
+                          accessibilityLabel="Montant de la mise"
+                        />
+                        <Text style={[oneXStyles.stakeCurrencyUnit, { color: palette.textPrimary }]}>
+                          ₣
+                        </Text>
+                      </View>
+                      <Text style={[oneXStyles.stakeLimitsText, { color: palette.textMuted }]}>
+                        {`${formatOneXBetAmount(ONEXBET_MIN_STAKE)} - ${formatOneXBetAmount(ONEXBET_MAX_STAKE)}`}
+                      </Text>
+                    </View>
+
+                    <TouchableOpacity
+                      activeOpacity={0.65}
+                      onPress={handleIncrementStake}
+                      style={oneXStyles.stepperSideBtn}
+                      accessibilityRole="button"
+                      accessibilityLabel="Augmenter la mise"
+                    >
+                      <Text style={[oneXStyles.stepperPlusText, { color: palette.primaryBlue }]}>
+                        +
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+
+                  {inlineValidationError ? (
+                    <Text style={[oneXStyles.inlineErrorText, { color: palette.accentRed }]}>
+                      {inlineValidationError}
+                    </Text>
+                  ) : null}
+
+                  {/* Gains potentiels centrés */}
+                  <View style={oneXStyles.payoutCenteredRow}>
+                    <Text style={[oneXStyles.payoutLabelText, { color: palette.textSecondary }]}>
+                      {`${t('common.potentialWinnings')}: `}
+                    </Text>
+                    <Text style={[oneXStyles.payoutValueText, { color: palette.accentGreen }]}>
+                      {formatOneXBetAmount(potentialPayout)}
+                    </Text>
+                  </View>
+
+                  {/* Bouton vert Pari pleine largeur */}
+                  <Animated.View style={{ transform: [{ scale: pariScaleAnim }] }}>
+                    <Pressable
+                      onPressIn={animatePariPressIn}
+                      onPressOut={animatePariPressOut}
+                      onPress={handleExpandedPariPress}
+                      disabled={isPlacingBet}
+                      style={[
+                        oneXStyles.greenPariBtn,
+                        {
+                          backgroundColor: palette.accentGreen,
+                          opacity: isPlacingBet ? 0.78 : 1,
+                        },
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel={t('coupon.betButton')}
+                    >
+                      {isPlacingBet ? (
+                        <View style={oneXStyles.loadingBtnRow}>
+                          <ActivityIndicator size="small" color="#FFFFFF" />
+                          <Text style={[oneXStyles.greenPariBtnText, { marginLeft: 8 }]}>
+                            ...
+                          </Text>
+                        </View>
+                      ) : (
+                        <Text style={oneXStyles.greenPariBtnText}>{t('coupon.betButton')}</Text>
+                      )}
+                    </Pressable>
+                  </Animated.View>
+
+                  {/* 3 Boutons bleus de pari instantané : 90 ₣ | 1 000 ₣ | 2 500 ₣ */}
+                  <View style={oneXStyles.quickStakesRow}>
+                    {ONEXBET_QUICK_STAKES.map((amt) => (
+                      <TouchableOpacity
+                        key={amt}
+                        activeOpacity={0.82}
+                        disabled={isPlacingBet}
+                        onPress={() => handleQuickBetPress(amt)}
+                        style={[
+                          oneXStyles.quickStakeBtn,
+                          { backgroundColor: palette.primaryBlue },
+                        ]}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${t('coupon.betButton')} ${amt}`}
+                      >
+                        <Text style={oneXStyles.quickStakeBtnText}>
+                          {formatOneXBetAmount(amt)}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+
+                  <Text style={[oneXStyles.quickStakeCaption, { color: palette.textSecondary }]}>
+                    {t('coupon.quickBetHint')}
+                  </Text>
+                </>
+              )}
+
+              {betTab === 'Code promo' && (
+                <>
+                  <View
+                    style={[
+                      oneXStyles.promoInputBox,
+                      {
+                        backgroundColor: palette.recessedBg,
+                        borderColor: betError ? palette.accentRed : 'transparent',
+                      },
+                    ]}
+                  >
+                    <TextInput
+                      style={[
+                        oneXStyles.promoInputText,
+                        { color: palette.textPrimary },
+                        Platform.OS === 'web' && ({ outlineStyle: 'none' } as any),
+                      ]}
+                      placeholder={t('coupon.promoPlaceholder')}
+                      placeholderTextColor={palette.textMuted}
+                      value={promoCode}
+                      onChangeText={onPromoCodeChange}
+                      autoCapitalize="characters"
+                      autoCorrect={false}
+                      returnKeyType="done"
+                    />
+                    {promoCode.length > 0 && (
+                      <TouchableOpacity
+                        onPress={() => onPromoCodeChange('')}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                      >
+                        <Ionicons name="close-circle" size={18} color={palette.textMuted} />
+                      </TouchableOpacity>
+                    )}
+                  </View>
+
+                  {betError ? (
+                    <Text style={[oneXStyles.inlineErrorText, { color: palette.accentRed }]}>
+                      {betError}
+                    </Text>
+                  ) : (
+                    <Text style={[oneXStyles.tabHelperHint, { color: palette.textSecondary }]}>
+                      {t('coupon.promoHint')}
+                    </Text>
+                  )}
+
+                  <Animated.View style={{ transform: [{ scale: pariScaleAnim }], marginTop: 10 }}>
+                    <Pressable
+                      onPressIn={animatePariPressIn}
+                      onPressOut={animatePariPressOut}
+                      onPress={handleExpandedPariPress}
+                      disabled={isPlacingBet}
+                      style={[
+                        oneXStyles.greenPariBtn,
+                        {
+                          backgroundColor: palette.accentGreen,
+                          opacity: isPlacingBet ? 0.78 : 1,
+                        },
+                      ]}
+                    >
+                      {isPlacingBet ? (
+                        <ActivityIndicator size="small" color="#FFFFFF" />
+                      ) : (
+                        <Text style={oneXStyles.greenPariBtnText}>Pari avec code promo</Text>
+                      )}
+                    </Pressable>
+                  </Animated.View>
+                </>
+              )}
+
+              {betTab === 'Cote de référence' && (
+                <>
+                  <View style={[oneXStyles.stakeBox, { backgroundColor: palette.recessedBg }]}>
+                    <TouchableOpacity
+                      activeOpacity={0.65}
+                      onPress={() => handleStepRefOdd(-0.05)}
+                      style={oneXStyles.stepperSideBtn}
+                    >
+                      <Text style={[oneXStyles.stepperMinusText, { color: palette.textSecondary }]}>
+                        −
+                      </Text>
+                    </TouchableOpacity>
+
+                    <View style={oneXStyles.stakeCenterStack}>
+                      <TextInput
+                        style={[
+                          oneXStyles.stakeNumberInput,
+                          { color: palette.textPrimary, minWidth: 90 },
+                          Platform.OS === 'web' && ({ outlineStyle: 'none' } as any),
+                        ]}
+                        keyboardType="decimal-pad"
+                        value={effectiveRefOddStr}
+                        onChangeText={(txt) =>
+                          onReferenceOddChange?.(txt.replace(/[^0-9.,]/g, ''))
+                        }
+                      />
+                      <Text style={[oneXStyles.stakeLimitsText, { color: palette.textMuted }]}>
+                        {`Cote actuelle : ${formatCleanOdds(totalOdds)}`}
+                      </Text>
+                    </View>
+
+                    <TouchableOpacity
+                      activeOpacity={0.65}
+                      onPress={() => handleStepRefOdd(0.05)}
+                      style={oneXStyles.stepperSideBtn}
+                    >
+                      <Text style={[oneXStyles.stepperPlusText, { color: palette.primaryBlue }]}>
+                        +
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+
+                  <Text style={[oneXStyles.tabHelperHint, { color: palette.textSecondary }]}>
+                    {t('coupon.refOddHint')}
+                  </Text>
+
+                  <View style={[oneXStyles.payoutCenteredRow, { marginTop: 8 }]}>
+                    <Text style={[oneXStyles.payoutLabelText, { color: palette.textSecondary }]}>
+                      {`${t('common.stake')} : ${formatOneXBetAmount(stake)} · ${t('common.winnings')} : `}
+                    </Text>
+                    <Text style={[oneXStyles.payoutValueText, { color: palette.accentGreen }]}>
+                      {formatOneXBetAmount(
+                        Math.round(
+                          stake *
+                            (parseFloat(effectiveRefOddStr.replace(',', '.')) || parsedTotalOdds) *
+                            100
+                        ) / 100
+                      )}
+                    </Text>
+                  </View>
+
+                  <Animated.View style={{ transform: [{ scale: pariScaleAnim }] }}>
+                    <Pressable
+                      onPressIn={animatePariPressIn}
+                      onPressOut={animatePariPressOut}
+                      onPress={handleExpandedPariPress}
+                      disabled={isPlacingBet}
+                      style={[
+                        oneXStyles.greenPariBtn,
+                        {
+                          backgroundColor: palette.accentGreen,
+                          opacity: isPlacingBet ? 0.78 : 1,
+                        },
+                      ]}
+                    >
+                      {isPlacingBet ? (
+                        <ActivityIndicator size="small" color="#FFFFFF" />
+                      ) : (
+                        <Text style={oneXStyles.greenPariBtnText}>{t('coupon.betButton')}</Text>
+                      )}
+                    </Pressable>
+                  </Animated.View>
+                </>
+              )}
+              </ScrollView>
+            </Animated.View>
+          )}
+        </View>
+      </View>
+    );
+  }
+
+  // =========================================================================
+  // AUTRES THÈMES (Melbet, WinWin, BetWinner, PariPesa, MegaPari — INCHANGÉS)
+  // =========================================================================
+  const isDark = currentTheme.isDark;
+  const isMelbet = currentTheme.name.toLowerCase().includes('melbet');
+
   const accentColor = isMelbet
     ? '#D89228'
     : currentTheme.colors.primary || '#228BE6';
@@ -132,12 +913,6 @@ export const BetBottomSheet: React.FC<BetBottomSheetProps> = ({
         ? 'Accepter toute hausse'
         : 'Accepter tout changement';
 
-  const handleCycleOddsPolicy = () => {
-    const nextPolicy =
-      oddsPolicy === 'ask' ? 'up' : oddsPolicy === 'up' ? 'any' : 'ask';
-    onOddsPolicyChange(nextPolicy);
-  };
-
   return (
     <View
       style={[
@@ -148,7 +923,6 @@ export const BetBottomSheet: React.FC<BetBottomSheetProps> = ({
         },
       ]}
     >
-      {/* Poignée supérieure centrée (width: 32, height: 4, borderRadius: 2, marginVertical: 8) */}
       <TouchableOpacity
         activeOpacity={0.85}
         onPress={onToggleExpand}
@@ -157,13 +931,11 @@ export const BetBottomSheet: React.FC<BetBottomSheetProps> = ({
         <View style={[styles.handleBar, { backgroundColor: handleColor }]} />
       </TouchableOpacity>
 
-      {/* 1. Bloc encadré de résumé Événements / Cote */}
       <TouchableOpacity
         activeOpacity={0.9}
         onPress={onToggleExpand}
         style={[styles.summaryBox, { backgroundColor: recessedCardBg }]}
       >
-        {/* Ligne 1 : Événements */}
         <View style={styles.summaryRow}>
           <Text style={[styles.summaryLabel, { color: textSecondary }]}>
             Événements
@@ -176,7 +948,6 @@ export const BetBottomSheet: React.FC<BetBottomSheetProps> = ({
           </View>
         </View>
 
-        {/* Ligne 2 (marginTop: 6) : Cote */}
         <View style={[styles.summaryRow, { marginTop: 6 }]}>
           <Text style={[styles.summaryLabel, { color: textSecondary }]}>
             Cote
@@ -199,7 +970,6 @@ export const BetBottomSheet: React.FC<BetBottomSheetProps> = ({
         </View>
       </TouchableOpacity>
 
-      {/* ÉTAT REPLIÉ (Collapsed) : Bouton Pari pleine largeur en bas */}
       {!isExpanded && (
         <TouchableOpacity
           activeOpacity={0.85}
@@ -210,14 +980,8 @@ export const BetBottomSheet: React.FC<BetBottomSheetProps> = ({
         </TouchableOpacity>
       )}
 
-      {/* ÉTAT DÉPLIÉ (Expanded) : Structure exacte Vidéo 1 */}
       {isExpanded && (
-        <Animated.View
-          style={{
-            opacity: expandAnim,
-          }}
-        >
-          {/* 2. Ligne de gestion des cotes */}
+        <Animated.View style={{ opacity: expandAnim }}>
           <View style={styles.oddsChangeRow}>
             <View style={{ flex: 1 }}>
               <Text style={[styles.oddsChangeTitle, { color: textPrimary }]}>
@@ -247,7 +1011,6 @@ export const BetBottomSheet: React.FC<BetBottomSheetProps> = ({
             </TouchableOpacity>
           </View>
 
-          {/* 3. Barre d'onglets (Segmented Control) */}
           <View style={[styles.segmentedTrack, { backgroundColor: recessedCardBg }]}>
             {(['Mise', 'Code promo', 'Cote de référence'] as const).map((tab) => {
               const active = betTab === tab;
@@ -278,7 +1041,6 @@ export const BetBottomSheet: React.FC<BetBottomSheetProps> = ({
             })}
           </View>
 
-          {/* 4. Carte Solde */}
           <View style={[styles.soldeCard, { backgroundColor: recessedCardBg }]}>
             <View style={styles.soldeLeftRow}>
               <TouchableOpacity
@@ -325,7 +1087,6 @@ export const BetBottomSheet: React.FC<BetBottomSheetProps> = ({
             </TouchableOpacity>
           </View>
 
-          {/* 5. Ligne de saisie de Mise (ou Code promo) + Bouton Pari CÔTE À CÔTE */}
           {betTab === 'Mise' ? (
             <View>
               <View style={styles.stakeAndPariRow}>
@@ -407,7 +1168,6 @@ export const BetBottomSheet: React.FC<BetBottomSheetProps> = ({
             </View>
           )}
 
-          {/* 6. Lignes d'informations sous la mise */}
           <View style={styles.payoutInfoRow}>
             <Text style={[styles.payoutLabel, { color: isDark ? '#C8D0D8' : textSecondary }]}>
               Gains potentiels:{' '}
@@ -437,7 +1197,6 @@ export const BetBottomSheet: React.FC<BetBottomSheetProps> = ({
             </TouchableOpacity>
           </View>
 
-          {/* 7. Section Paris rapides */}
           <View style={styles.quickBetsSection}>
             <Text style={[styles.quickBetsTitle, { color: textPrimary }]}>
               Paris rapides
@@ -465,6 +1224,321 @@ export const BetBottomSheet: React.FC<BetBottomSheetProps> = ({
     </View>
   );
 };
+
+const oneXStyles = StyleSheet.create({
+  outerSheet: {
+    borderTopLeftRadius: 18,
+    borderTopRightRadius: 18,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
+    ...Platform.select({
+      ios: {
+        shadowOffset: { width: 0, height: -4 },
+        shadowOpacity: 0.12,
+        shadowRadius: 14,
+      },
+      android: {
+        elevation: 14,
+      },
+      default: {
+        shadowOffset: { width: 0, height: -4 },
+        shadowOpacity: 0.12,
+        shadowRadius: 14,
+      },
+    }),
+  },
+  handleWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingTop: 8,
+    paddingBottom: 6,
+  },
+  handleBar: {
+    width: 36,
+    height: 3.5,
+    borderRadius: 2,
+  },
+  summaryHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingBottom: 11,
+  },
+  summaryLeftCol: {
+    flex: 1,
+    marginRight: 10,
+  },
+  countLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  countText: {
+    ...ONEXBET_NUM_STYLES.sheetEventCount,
+    marginLeft: 6,
+  },
+  oddsLine: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    marginTop: 3,
+  },
+  oddsLabel: {
+    fontFamily: ONEXBET_FONT_FAMILY,
+    fontSize: 13.5,
+    fontWeight: '400',
+  },
+  prevOddsStrike: {
+    fontFamily: ONEXBET_FONT_FAMILY,
+    fontSize: 12,
+    fontVariant: ['tabular-nums'],
+    textDecorationLine: 'line-through',
+    marginRight: 4,
+  },
+  oddsArrow: {
+    fontSize: 10,
+    fontWeight: '700',
+    marginRight: 3,
+  },
+  oddsValue: {
+    ...ONEXBET_NUM_STYLES.sheetTotalOdds,
+  },
+  policyLine: {
+    fontFamily: ONEXBET_FONT_FAMILY,
+    fontSize: 12.5,
+    fontWeight: '400',
+    marginTop: 2.5,
+  },
+  policyValue: {
+    fontFamily: ONEXBET_FONT_FAMILY,
+    fontWeight: '600',
+  },
+  settingsSquareBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...Platform.select({
+      ios: {
+        shadowOffset: { width: 0, height: 1.5 },
+        shadowOpacity: 0.06,
+        shadowRadius: 5,
+      },
+      android: {
+        elevation: 2,
+      },
+      default: {
+        shadowOffset: { width: 0, height: 1.5 },
+        shadowOpacity: 0.06,
+        shadowRadius: 5,
+      },
+    }),
+  },
+  whiteActionPanel: {
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    paddingHorizontal: 14,
+    paddingTop: 12,
+  },
+  tabsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 12,
+  },
+  tabPill: {
+    flex: 1,
+    height: 34,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 6,
+  },
+  tabPillText: {
+    fontFamily: ONEXBET_FONT_FAMILY,
+    fontSize: 12.5,
+    letterSpacing: -0.1,
+  },
+  balanceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  balanceLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    marginRight: 8,
+  },
+  smallGreenPlus: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 8,
+  },
+  balanceAmountText: {
+    ...ONEXBET_NUM_STYLES.sheetBalance,
+  },
+  advancebetRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  advancebetText: {
+    fontFamily: ONEXBET_FONT_FAMILY,
+    fontSize: 13.5,
+    fontWeight: '500',
+  },
+  questionBadge: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: '#8CA3BA',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 5,
+  },
+  questionBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '700',
+    lineHeight: 13,
+  },
+  stakeBox: {
+    height: 54,
+    borderRadius: 12,
+    borderWidth: 1.3,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 6,
+  },
+  stepperSideBtn: {
+    width: 44,
+    height: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepperMinusText: {
+    fontSize: 22,
+    fontWeight: '400',
+    lineHeight: 24,
+  },
+  stepperPlusText: {
+    fontSize: 22,
+    fontWeight: '500',
+    lineHeight: 24,
+  },
+  stakeCenterStack: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stakeInputLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stakeNumberInput: {
+    ...ONEXBET_NUM_STYLES.stakeInput,
+    textAlign: 'center',
+    paddingVertical: 0,
+    paddingHorizontal: 2,
+    minWidth: 30,
+    maxWidth: 148,
+  },
+  stakeCurrencyUnit: {
+    ...ONEXBET_NUM_STYLES.stakeInput,
+    marginLeft: 2,
+  },
+  stakeLimitsText: {
+    ...ONEXBET_NUM_STYLES.stakeLimits,
+    marginTop: 1,
+  },
+  inlineErrorText: {
+    fontFamily: ONEXBET_FONT_FAMILY,
+    fontSize: 12,
+    fontWeight: '500',
+    textAlign: 'center',
+    marginTop: 6,
+  },
+  payoutCenteredRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 10,
+    marginBottom: 10,
+  },
+  payoutLabelText: {
+    fontFamily: ONEXBET_FONT_FAMILY,
+    fontSize: 13.5,
+    fontWeight: '400',
+  },
+  payoutValueText: {
+    ...ONEXBET_NUM_STYLES.sheetPotentialPayout,
+  },
+  greenPariBtn: {
+    height: 44,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  greenPariBtnText: {
+    fontFamily: ONEXBET_FONT_FAMILY,
+    color: '#FFFFFF',
+    fontSize: 15.5,
+    fontWeight: '600',
+    letterSpacing: 0.1,
+  },
+  loadingBtnRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  quickStakesRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 10,
+  },
+  quickStakeBtn: {
+    flex: 1,
+    height: 38,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  quickStakeBtnText: {
+    ...ONEXBET_NUM_STYLES.quickBetAmount,
+    color: '#FFFFFF',
+  },
+  quickStakeCaption: {
+    fontFamily: ONEXBET_FONT_FAMILY,
+    fontSize: 11.5,
+    fontWeight: '400',
+    textAlign: 'center',
+    marginTop: 8,
+  },
+  promoInputBox: {
+    height: 50,
+    borderRadius: 12,
+    borderWidth: 1.3,
+    paddingHorizontal: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  promoInputText: {
+    flex: 1,
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  tabHelperHint: {
+    fontSize: 12,
+    lineHeight: 17,
+    textAlign: 'center',
+    marginTop: 8,
+  },
+});
 
 const styles = StyleSheet.create({
   sheetContainer: {
@@ -532,14 +1606,14 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   collapsedPariButton: {
-    height: 46,
+    height: 44,
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
   collapsedPariButtonText: {
     color: '#FFFFFF',
-    fontSize: 16,
+    fontSize: 15.5,
     fontWeight: '600',
   },
   oddsChangeRow: {

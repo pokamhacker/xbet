@@ -915,7 +915,7 @@ const TeamStatsDonutChart: React.FC<{
 export default function FifaLiveMatchScreen({ route, navigation }: any) {
   const isFocused = useIsFocused();
   const { width: windowWidth } = useWindowDimensions();
-  const { insets } = useResponsive();
+  const { insets, bottomTabBarHeight } = useResponsive();
   const { currentTheme, brandChoice, modeChoice } = useThemeStore();
   const playerWidth = Math.max(280, Math.min(windowWidth || 375, 480) - 12);
   const playerHeight = Math.round((playerWidth * 200) / 364);
@@ -1240,15 +1240,8 @@ export default function FifaLiveMatchScreen({ route, navigation }: any) {
     defaultTeams.score,
   ]);
 
-  // Hauteur de la barre de navigation persistante en bas
-  const androidBottomPad = Platform.OS === 'android' ? 12 : 0;
-  const bottomInset =
-    insets.bottom > 0
-      ? Math.max(insets.bottom, androidBottomPad)
-      : Platform.OS === 'ios'
-        ? 20
-        : androidBottomPad;
-  const bottomBarHeight = 56 + bottomInset;
+  // Hauteur unifiée de la barre de navigation persistante en bas (tous modèles d'iPhone & Android)
+  const bottomBarHeight = bottomTabBarHeight;
 
   // Chargement fluide du flux
   const [isStreamLoading, setIsStreamLoading] = useState<boolean>(true);
@@ -1665,9 +1658,32 @@ export default function FifaLiveMatchScreen({ route, navigation }: any) {
           {fifaMarketsList.map((group) => {
             const isExpanded = Boolean(expandedMarkets[group.id]);
             const isPinned = Boolean(pinnedMarkets[group.id]);
-            const rows: MarketOddOption[][] = [];
-            for (let i = 0; i < group.options.length; i += group.columns) {
-              rows.push(group.options.slice(i, i + group.columns));
+            const rows: Array<Array<MarketOddOption | null>> = [];
+            if (group.id === 'fifa_cs' && group.columns === 3) {
+              // Disposition officielle 1xBet en 3 colonnes : Victoire Domicile | Match nul | Victoire Extérieur (cote.mp4)
+              const homeCol: MarketOddOption[] = [];
+              const drawCol: MarketOddOption[] = [];
+              const awayCol: MarketOddOption[] = [];
+              group.options.forEach((opt) => {
+                const m = String(opt.label || '').match(/^(\d+)\s*[-:]\s*(\d+)$/);
+                if (m) {
+                  const h = parseInt(m[1], 10);
+                  const a = parseInt(m[2], 10);
+                  if (h > a) homeCol.push(opt);
+                  else if (h === a) drawCol.push(opt);
+                  else awayCol.push(opt);
+                } else {
+                  homeCol.push(opt);
+                }
+              });
+              const maxLen = Math.max(homeCol.length, drawCol.length, awayCol.length);
+              for (let r = 0; r < maxLen; r++) {
+                rows.push([homeCol[r] || null, drawCol[r] || null, awayCol[r] || null]);
+              }
+            } else {
+              for (let i = 0; i < group.options.length; i += group.columns) {
+                rows.push(group.options.slice(i, i + group.columns));
+              }
             }
 
             return (
@@ -1755,7 +1771,15 @@ export default function FifaLiveMatchScreen({ route, navigation }: any) {
                           rIdx > 0 && { marginTop: 8 },
                         ]}
                       >
-                        {rowOpts.map((opt) => {
+                        {rowOpts.map((opt, cIdx) => {
+                          if (!opt) {
+                            return (
+                              <View
+                                key={`${group.id}-empty-${rIdx}-${cIdx}`}
+                                style={{ flex: 1 }}
+                              />
+                            );
+                          }
                           const optKey = `${selectedMarketPeriod}::${group.id}::${opt.id}`;
                           const isSelected = selectedOptionKey === optKey;
                           return (

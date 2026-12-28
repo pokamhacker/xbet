@@ -143,6 +143,7 @@ export const MatchStatisticsScreen: React.FC<{ route?: any; navigation?: any }> 
   const { currentTheme, brandChoice } = useThemeStore();
   const {
     insets,
+    bottomTabBarHeight,
     isSmallDevice,
     isTablet,
     isLandscape,
@@ -190,14 +191,7 @@ export const MatchStatisticsScreen: React.FC<{ route?: any; navigation?: any }> 
   const inactivePillBg = isDark ? 'rgba(255,255,255,0.08)' : '#EBEEF3';
   const subSurfaceBg = isDark ? 'rgba(255,255,255,0.04)' : '#F8FAFC';
 
-  const androidBottomPad = Platform.OS === 'android' ? 12 : 0;
-  const bottomInset =
-    insets.bottom > 0
-      ? Math.max(insets.bottom, androidBottomPad)
-      : Platform.OS === 'ios'
-      ? 20
-      : androidBottomPad;
-  const bottomBarHeight = 56 + bottomInset;
+  const bottomBarHeight = bottomTabBarHeight;
   const topSafePad = getHeaderMatchSafePad(insets.top);
   useSyncTopSafeAreaColor('#03323C', true);
 

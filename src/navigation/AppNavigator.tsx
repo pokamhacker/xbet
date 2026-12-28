@@ -13,6 +13,8 @@ import MenuScreen from '../screens/MenuScreen';
 import StudioCreationScreen from '../screens/StudioCreationScreen';
 import StudioFifaCombineScreen from '../screens/StudioFifaCombineScreen';
 import StudioTVScreen from '../screens/StudioTVScreen';
+import StudioYahtzeeScreen from '../screens/StudioYahtzeeScreen';
+import StudioIndianPokerScreen from '../screens/StudioIndianPokerScreen';
 import StudioMortalKombatScreen from '../screens/StudioMortalKombatScreen';
 import AppleOfFortuneScreen from '../screens/AppleOfFortuneScreen';
 import CrashGameScreen from '../screens/CrashGameScreen';
@@ -23,6 +25,8 @@ import MatchStatisticsScreen from '../screens/MatchStatisticsScreen';
 import MatchMarketsScreen from '../screens/MatchMarketsScreen';
 import FifaLiveMatchScreen from '../screens/FifaLiveMatchScreen';
 import PokerLiveMatchScreen from '../screens/PokerLiveMatchScreen';
+import YahtzeeLiveMatchScreen from '../screens/YahtzeeLiveMatchScreen';
+import IndianPokerLiveMatchScreen from '../screens/IndianPokerLiveMatchScreen';
 import CouponScreen from '../screens/CouponScreen';
 import LoginScreen from '../screens/LoginScreen';
 import AdminDashboardScreen from '../screens/AdminDashboardScreen';
@@ -241,6 +245,8 @@ export default function AppNavigator() {
     'AppleOfFortune',
     'CrashGame',
     'StudioTV',
+    'StudioYahtzee',
+    'StudioIndianPoker',
     'StudioMortalKombat',
   ];
   const shouldShowBottomBar = !HIDDEN_BOTTOM_BAR_ROUTES.includes(currentRoute) && !isBottomBarHidden;
@@ -294,6 +300,8 @@ export default function AppNavigator() {
             <Stack.Screen name="CouponStudioScreen" component={StudioCreationScreen} />
             <Stack.Screen name="MatchStudio" component={StudioCreationScreen} />
             <Stack.Screen name="StudioTV" component={StudioTVScreen} />
+            <Stack.Screen name="StudioYahtzee" component={StudioYahtzeeScreen} />
+            <Stack.Screen name="StudioIndianPoker" component={StudioIndianPokerScreen} />
             <Stack.Screen name="StudioMortalKombat" component={StudioMortalKombatScreen} />
             <Stack.Screen name="AppleOfFortune" component={AppleOfFortuneScreen} />
             <Stack.Screen name="CrashGame" component={CrashGameScreen} />
@@ -343,6 +351,26 @@ export default function AppNavigator() {
               name="PokerLiveMatchScreen"
               component={PokerLiveMatchScreen}
               options={{ contentStyle: { backgroundColor: '#000000' } }}
+            />
+            <Stack.Screen
+              name="YahtzeeLiveMatch"
+              component={YahtzeeLiveMatchScreen}
+              options={{ contentStyle: { backgroundColor: '#133D29' } }}
+            />
+            <Stack.Screen
+              name="YahtzeeLiveMatchScreen"
+              component={YahtzeeLiveMatchScreen}
+              options={{ contentStyle: { backgroundColor: '#133D29' } }}
+            />
+            <Stack.Screen
+              name="IndianPokerLiveMatch"
+              component={IndianPokerLiveMatchScreen}
+              options={{ contentStyle: { backgroundColor: '#2BC184' } }}
+            />
+            <Stack.Screen
+              name="IndianPokerLiveMatchScreen"
+              component={IndianPokerLiveMatchScreen}
+              options={{ contentStyle: { backgroundColor: '#2BC184' } }}
             />
             <Stack.Screen name="CouponScreen" component={isIPhone ? IPhoneCouponScreen : CouponScreen} />
             <Stack.Screen name="HistoryListScreen" component={isIPhone ? IPhoneBetHistoryScreen : HistoryListScreen} />

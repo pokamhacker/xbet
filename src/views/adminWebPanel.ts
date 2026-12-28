@@ -58,12 +58,15 @@ export function getAdminWebHtml(): string {
       <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
         <div>
           <div class="flex items-center gap-2">
-            <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping"></span>
-            <span class="text-[11px] font-extrabold tracking-wider text-sky-400 uppercase">SERVEUR CENTRAL RENDER • BASE SQLITE UNIFIÉE (BET & XBET)</span>
+            <span id="db-status-dot" class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping"></span>
+            <span id="db-status-label" class="text-[11px] font-extrabold tracking-wider text-sky-400 uppercase">SERVEUR CENTRAL RENDER • VÉRIFICATION BASE DE DONNÉES...</span>
           </div>
           <h1 class="text-xl font-black text-white mt-0.5">Bookmaker Studio Pro — Panneau Administrateur</h1>
         </div>
         <div class="flex items-center gap-3">
+          <button onclick="downloadBackup()" class="px-3.5 py-2 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-extrabold hover:bg-emerald-500/25 cursor-pointer">
+            💾 Sauvegarder JSON
+          </button>
           <button onclick="fetchUsers()" class="px-3.5 py-2 rounded-lg bg-sky-500/15 border border-sky-500/30 text-sky-400 text-xs font-extrabold hover:bg-sky-500/25 cursor-pointer">
             🔄 Actualiser
           </button>
@@ -265,9 +268,52 @@ export function getAdminWebHtml(): string {
       document.getElementById('login-screen').classList.remove('hidden');
     }
 
+    async function refreshDbBanner() {
+      try {
+        const res = await fetch('/health');
+        const data = await res.json();
+        const label = document.getElementById('db-status-label');
+        const dot = document.getElementById('db-status-dot');
+        if (!label || !dot) return;
+        if (data.persistent) {
+          label.textContent = 'SERVEUR RENDER v' + (data.version || '2.5.0') + ' • MONGODB ATLAS PERSISTANT (ACTIF)';
+          label.className = 'text-[11px] font-extrabold tracking-wider text-emerald-400 uppercase';
+          dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400';
+        } else {
+          label.textContent = 'SERVEUR RENDER v' + (data.version || '2.5.0') + ' • SQLITE (CONFIGUREZ MONGODB_URI POUR PERSISTANCE CLOUD)';
+          label.className = 'text-[11px] font-extrabold tracking-wider text-amber-400 uppercase';
+          dot.className = 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse';
+        }
+      } catch (e) {}
+    }
+
+    async function downloadBackup() {
+      try {
+        await ensureAdminToken();
+        const res = await fetch('/api/admin/backup', { headers: getAdminHeaders() });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          return showToast(data.error || 'Erreur lors de la sauvegarde', true);
+        }
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'xbet-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        showToast('Sauvegarde téléchargée (' + (data.counts?.users || 0) + ' utilisateurs, ' + (data.counts?.bets || 0) + ' paris)');
+      } catch (err) {
+        showToast('Erreur export sauvegarde', true);
+      }
+    }
+
     async function initDashboard() {
       document.getElementById('login-screen').classList.add('hidden');
       document.getElementById('dashboard-screen').classList.remove('hidden');
+      refreshDbBanner();
       await fetchUsers();
     }
 

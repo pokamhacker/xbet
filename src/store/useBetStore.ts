@@ -8,7 +8,18 @@ import {
   normalizeBetSelectionLabel,
   ensureTwoHalvesScoreFormat,
 } from '../utils/scoreAdapter';
+import {
+  isYahtzeeEvent,
+  normalizeYahtzeePredictionLabel,
+  generateYahtzeeDrawForPrediction,
+} from '../utils/yahtzeeEngine';
+import {
+  isIndianPokerEvent,
+  normalizeIndianPokerPredictionLabel,
+  generateIndianPokerDrawForPrediction,
+} from '../utils/indianPokerEngine';
 import { betApiService } from '../services/betApiService';
+import { sharedCouponApiService } from '../services/sharedCouponApiService';
 import { combineDateAndTime, formatBetDate } from '../utils/dateFormatter';
 import {
   PRELOADED_FOOTBALL_LEAGUES,
@@ -39,6 +50,8 @@ interface BetState {
         | {
             scoreFinal?: string;
             halftimeScore?: string;
+            prediction?: string;
+            odd?: number;
           };
     }
   ) => void;
@@ -47,7 +60,9 @@ interface BetState {
     eventId: string,
     score: string,
     status: BetStatus,
-    halftimeScore?: string
+    halftimeScore?: string,
+    prediction?: string,
+    odd?: number
   ) => void;
   toggleCashout: (couponId: string, amount?: number) => void;
   executeCashout: (couponId: string) => void;
@@ -190,22 +205,33 @@ export const useBetStore = create<BetState>()(
           coupon.matchTime
         );
 
-        // Normalisation de chaque événement avec conservation stricte de son heure de début
-        const normalizedEvents = (coupon.events || []).map((ev) => {
+        const normalizedCouponId = normalizeTicketIdPrefix(coupon.id);
+
+        // Normalisation de chaque événement avec conservation stricte de son heure de début et un ID scoppé au coupon
+        const normalizedEvents = (coupon.events || []).map((ev, idx) => {
           const evTime = ev.matchTime || coupon.matchTime || combined.isoString.substring(11, 16);
           const evDate = ev.matchDate || coupon.matchDate;
           const evCombined = combineDateAndTime(ev.startDate || ev.date || evDate, evTime);
           const evHomeName = typeof ev.homeTeam === 'string' ? ev.homeTeam : ev.homeTeam?.name;
           const evAwayName = typeof ev.awayTeam === 'string' ? ev.awayTeam : ev.awayTeam?.name;
+          const isYahtzeeEv = isYahtzeeEvent(ev);
           const isPokerOrBonus =
-            String(ev.sport || '').toUpperCase().includes('POKER') ||
-            String(ev.sport || '').toUpperCase() === 'BONUS';
+            !isYahtzeeEv &&
+            (String(ev.sport || '').toUpperCase().includes('POKER') ||
+              String(ev.sport || '').toUpperCase() === 'BONUS');
+          const rawEvId = String(ev.id || `ev-${idx + 1}`).trim();
+          const scopedEvId = rawEvId.includes(normalizedCouponId)
+            ? rawEvId
+            : `item_${normalizedCouponId}_${idx + 1}_${rawEvId.replace(/[^a-zA-Z0-9_-]/g, '').slice(-12) || 'ev'}`;
 
           return {
             ...ev,
-            prediction: isPokerOrBonus
-              ? ev.prediction
-              : normalizeBetSelectionLabel(ev.prediction, evHomeName, evAwayName),
+            id: scopedEvId,
+            prediction: isYahtzeeEv
+              ? normalizeYahtzeePredictionLabel(ev.prediction)
+              : isPokerOrBonus
+                ? ev.prediction
+                : normalizeBetSelectionLabel(ev.prediction, evHomeName, evAwayName),
             date: ev.date || evCombined.formatted,
             startDate: ev.startDate || evCombined.isoString,
             matchTime: ev.matchTime || evTime,
@@ -213,7 +239,6 @@ export const useBetStore = create<BetState>()(
           };
         });
 
-        const normalizedCouponId = normalizeTicketIdPrefix(coupon.id);
         const couponWithUser: BetSlip = {
           ...coupon,
           id: normalizedCouponId,
@@ -235,6 +260,32 @@ export const useBetStore = create<BetState>()(
         // Sauvegarde asynchrone sur le backend
         if (targetUserId && targetUserId !== 'local-user') {
           betApiService.saveBetToBackend(couponWithUser, targetUserId);
+        }
+
+        // Publier également le code de partage du coupon afin que tous les utilisateurs puissent le charger
+        if (couponWithUser.shareCode && couponWithUser.events.length > 0) {
+          let username: string | null = null;
+          try {
+            const { useAuthStore } = require('./authStore');
+            username = useAuthStore.getState()?.currentUser?.username || null;
+          } catch {
+            // noop
+          }
+          const resolvedType: 'Simple' | 'Combiné' | 'Système' =
+            couponWithUser.events.length <= 1
+              ? 'Simple'
+              : couponWithUser.type === 'Système'
+                ? 'Système'
+                : 'Combiné';
+          void sharedCouponApiService.publishSharedCoupon({
+            code: couponWithUser.shareCode,
+            events: couponWithUser.events,
+            stake: Number(couponWithUser.stake) || 500,
+            totalOdds: Number(couponWithUser.totalOdds) || 1,
+            ticketType: resolvedType,
+            userId: targetUserId,
+            username,
+          });
         }
       },
 
@@ -308,6 +359,42 @@ export const useBetStore = create<BetState>()(
                     return { ...ev, isLive: false };
                   }
                   const adapted = adaptEventResultToPrediction(ev, isWinning);
+                  if (isIndianPokerEvent(ev)) {
+                    const ipRes =
+                      adapted.indianPokerResult ||
+                      generateIndianPokerDrawForPrediction(
+                        ev.prediction || '1X2. V1',
+                        isWinning,
+                        `${ev.id || ev.roundCode || c.id}`
+                      );
+                    return {
+                      ...ev,
+                      status: (isWinning ? 'Gain' : 'Perdu') as BetStatus,
+                      isLive: false,
+                      actualScore: `${ipRes.score1}:${ipRes.score2}`,
+                      finalScore: `${ipRes.score1}:${ipRes.score2}`,
+                      halftimeScore: ipRes.winningComboLine,
+                      indianPokerResult: ipRes,
+                    };
+                  }
+                  if (isYahtzeeEvent(ev)) {
+                    const yzRes =
+                      adapted.yahtzeeResult ||
+                      generateYahtzeeDrawForPrediction(
+                        ev.prediction || '1X2. V1',
+                        isWinning,
+                        `${ev.id || ev.roundCode || c.id}`
+                      );
+                    return {
+                      ...ev,
+                      status: (isWinning ? 'Gain' : 'Perdu') as BetStatus,
+                      isLive: false,
+                      actualScore: `${yzRes.score1}:${yzRes.score2}`,
+                      finalScore: `${yzRes.score1}:${yzRes.score2}`,
+                      halftimeScore: yzRes.diceLine,
+                      yahtzeeResult: yzRes,
+                    };
+                  }
                   const completeScore = ensureTwoHalvesScoreFormat({
                     event: ev,
                     rawScoreFinal: ev.actualScore || ev.finalScore,
@@ -353,19 +440,34 @@ export const useBetStore = create<BetState>()(
             | {
                 scoreFinal?: string;
                 halftimeScore?: string;
+                prediction?: string;
+                odd?: number;
               };
         }
       ) => {
         let finalStatus: BetStatus = isWon ? 'Payé' : 'Perdu';
         let payout = 0;
+        let syncedItems: Array<{
+          eventId: string;
+          itemIndex: number;
+          homeTeam?: string;
+          awayTeam?: string;
+          score: string;
+          status: BetStatus;
+          prediction?: string;
+          odd?: number;
+        }> = [];
+        let updatedTotalOdds: number | undefined;
+        let updatedPotentialPayout: number | undefined;
+
         set((state) => {
           let balanceChange = 0;
           const updatedCoupons = state.coupons.map((coupon) => {
             if (coupon.id !== couponId) return coupon;
 
+            let anyOddChanged = false;
             const updatedEvents = coupon.events.map((event, idx) => {
               const evKey = event.id || `ev-${idx}`;
-              const adapted = adaptEventResultToPrediction(event, isWon);
               const customEntry =
                 (event.id ? customScores?.[event.id] : undefined) ?? customScores?.[evKey];
               const customFinal =
@@ -380,16 +482,125 @@ export const useBetStore = create<BetState>()(
                     ? customEntry
                     : undefined
                   : customEntry?.halftimeScore;
+              const customPredRaw =
+                typeof customEntry === 'object' && customEntry?.prediction
+                  ? customEntry.prediction.trim()
+                  : undefined;
+              const customOddNum =
+                typeof customEntry === 'object' &&
+                typeof customEntry?.odd === 'number' &&
+                Number.isFinite(customEntry.odd) &&
+                customEntry.odd >= 1.01
+                  ? customEntry.odd
+                  : undefined;
+
+              const isIndianPokerEv = isIndianPokerEvent(event);
+              const isYahtzeeEv = !isIndianPokerEv && isYahtzeeEvent(event);
+              const isPokerOrBonus =
+                !isIndianPokerEv &&
+                !isYahtzeeEv &&
+                (event.gameCategory === 'poker' ||
+                  String(event.sport || '').toUpperCase().includes('POKER') ||
+                  String(event.sport || '').toUpperCase() === 'BONUS');
+              const homeName =
+                typeof event.homeTeam === 'string' ? event.homeTeam : event.homeTeam?.name;
+              const awayName =
+                typeof event.awayTeam === 'string' ? event.awayTeam : event.awayTeam?.name;
+
+              const nextPrediction = customPredRaw
+                ? isIndianPokerEv
+                  ? normalizeIndianPokerPredictionLabel(customPredRaw)
+                  : isYahtzeeEv
+                    ? normalizeYahtzeePredictionLabel(customPredRaw)
+                    : isPokerOrBonus
+                      ? customPredRaw
+                      : normalizeBetSelectionLabel(customPredRaw, homeName, awayName)
+                : event.prediction;
+              const nextOdd = customOddNum !== undefined ? customOddNum : event.odd;
+              if (customOddNum !== undefined && customOddNum !== event.odd) {
+                anyOddChanged = true;
+              }
+
+              const eventWithNewPred: MatchEvent = {
+                ...event,
+                prediction: nextPrediction,
+                odd: nextOdd,
+              };
+              const adapted = adaptEventResultToPrediction(eventWithNewPred, isWon);
+
+              if (isIndianPokerEv) {
+                const ipRes =
+                  adapted.indianPokerResult ||
+                  generateIndianPokerDrawForPrediction(
+                    nextPrediction || '1X2. V1',
+                    isWon,
+                    `${event.id || event.roundCode || coupon.id}`
+                  );
+                const nextIpEv: MatchEvent = {
+                  ...eventWithNewPred,
+                  status: (isWon ? 'Gain' : 'Perdu') as BetStatus,
+                  isLive: false,
+                  actualScore: `${ipRes.score1}:${ipRes.score2}`,
+                  finalScore: `${ipRes.score1}:${ipRes.score2}`,
+                  halftimeScore: ipRes.winningComboLine,
+                  indianPokerResult: ipRes,
+                };
+                if (customPredRaw !== undefined || customOddNum !== undefined || customFinal !== undefined) {
+                  syncedItems.push({
+                    eventId: event.id || evKey,
+                    itemIndex: idx,
+                    homeTeam: homeName,
+                    awayTeam: awayName,
+                    score: `${ipRes.score1}:${ipRes.score2}`,
+                    status: nextIpEv.status,
+                    prediction: nextPrediction,
+                    odd: nextOdd,
+                  });
+                }
+                return nextIpEv;
+              }
+
+              if (isYahtzeeEv) {
+                const yzRes =
+                  adapted.yahtzeeResult ||
+                  generateYahtzeeDrawForPrediction(
+                    nextPrediction || '1X2. V1',
+                    isWon,
+                    `${event.id || event.roundCode || coupon.id}`
+                  );
+                const nextYzEv: MatchEvent = {
+                  ...eventWithNewPred,
+                  status: (isWon ? 'Gain' : 'Perdu') as BetStatus,
+                  isLive: false,
+                  actualScore: `${yzRes.score1}:${yzRes.score2}`,
+                  finalScore: `${yzRes.score1}:${yzRes.score2}`,
+                  halftimeScore: yzRes.diceLine,
+                  yahtzeeResult: yzRes,
+                };
+                if (customPredRaw !== undefined || customOddNum !== undefined || customFinal !== undefined) {
+                  syncedItems.push({
+                    eventId: event.id || evKey,
+                    itemIndex: idx,
+                    homeTeam: homeName,
+                    awayTeam: awayName,
+                    score: `${yzRes.score1}:${yzRes.score2}`,
+                    status: nextYzEv.status,
+                    prediction: nextPrediction,
+                    odd: nextOdd,
+                  });
+                }
+                return nextYzEv;
+              }
 
               const completeScore = ensureTwoHalvesScoreFormat({
-                event,
+                event: eventWithNewPred,
                 rawScoreFinal: customFinal || event.actualScore || adapted.actualScore,
                 rawScoreDetail: customDetail || event.halftimeScore || adapted.halftimeScore,
                 isWin: isWon,
               });
 
               const nextEv: MatchEvent = {
-                ...event,
+                ...eventWithNewPred,
                 status: (isWon ? 'Gain' : 'Perdu') as BetStatus,
                 isLive: false,
                 actualScore: completeScore.scoreFinal,
@@ -400,20 +611,53 @@ export const useBetStore = create<BetState>()(
               };
               (nextEv as any).scoreFinal = completeScore.scoreFinal;
               (nextEv as any).scoreDetail = completeScore.scoreDetail;
+
+              if (customPredRaw !== undefined || customOddNum !== undefined || customFinal !== undefined) {
+                syncedItems.push({
+                  eventId: event.id || evKey,
+                  itemIndex: idx,
+                  homeTeam: homeName,
+                  awayTeam: awayName,
+                  score: completeScore.scoreFinal,
+                  status: nextEv.status,
+                  prediction: nextPrediction,
+                  odd: nextOdd,
+                });
+              }
+
               return nextEv;
             });
 
+            let nextTotalOdds = coupon.totalOdds;
+            let nextPotentialPayout = coupon.potentialPayout;
+            if (anyOddChanged) {
+              const rawProd = updatedEvents.reduce(
+                (acc, ev) => acc * (Number(ev.odd) > 0 ? Number(ev.odd) : 1),
+                1
+              );
+              nextTotalOdds = Math.floor((rawProd + 1e-12) * 1000) / 1000;
+              nextPotentialPayout = roundMoney((Number(coupon.stake) || 0) * rawProd);
+            }
+            updatedTotalOdds = nextTotalOdds;
+            updatedPotentialPayout = nextPotentialPayout;
+
             const newStatus: BetStatus = isWon ? 'Payé' : 'Perdu';
             const wasPaid = isPaidCouponStatus(coupon.status);
-            const winPayout = computeCouponWinPayout(coupon);
+            const oldPaidPayout = Number(coupon.actualPayout) || computeCouponWinPayout(coupon);
+            const winPayout = computeCouponWinPayout({
+              ...coupon,
+              totalOdds: nextTotalOdds,
+              potentialPayout: nextPotentialPayout,
+            });
             finalStatus = newStatus;
             if (isWon && !wasPaid) {
               balanceChange += winPayout;
               payout = winPayout;
-            } else if (isWon) {
+            } else if (isWon && wasPaid) {
+              balanceChange += winPayout - oldPaidPayout;
               payout = winPayout;
             } else if (!isWon && wasPaid) {
-              balanceChange -= Number(coupon.actualPayout) || winPayout;
+              balanceChange -= oldPaidPayout;
               payout = 0;
             }
 
@@ -421,6 +665,8 @@ export const useBetStore = create<BetState>()(
               ...coupon,
               status: newStatus,
               isLive: false,
+              totalOdds: nextTotalOdds,
+              potentialPayout: nextPotentialPayout,
               completedCount: coupon.eventsCount,
               actualPayout: isWon ? winPayout : 0,
               events: updatedEvents,
@@ -433,7 +679,22 @@ export const useBetStore = create<BetState>()(
           };
         });
 
-        betApiService.updateBetStatusOnBackend(couponId, finalStatus, payout);
+        if (syncedItems.length === 0) {
+          betApiService.updateBetStatusOnBackend(couponId, finalStatus, payout);
+        } else {
+          syncedItems.forEach((it) => {
+            betApiService.updateBetScoreOnBackend(couponId, it.eventId, it.score, it.status, finalStatus, {
+              prediction: it.prediction,
+              odd: it.odd,
+              totalOdds: updatedTotalOdds,
+              potentialPayout: updatedPotentialPayout,
+              actualPayout: payout,
+              itemIndex: it.itemIndex,
+              homeTeam: it.homeTeam,
+              awayTeam: it.awayTeam,
+            });
+          });
+        }
       },
 
       updateEventScore: (
@@ -441,26 +702,126 @@ export const useBetStore = create<BetState>()(
         eventId: string,
         score: string,
         status: BetStatus,
-        halftimeScore?: string
+        halftimeScore?: string,
+        prediction?: string,
+        odd?: number
       ) => {
         let updatedCouponStatus: BetStatus | undefined;
+        let syncedPrediction: string | undefined;
+        let syncedOdd: number | undefined;
+        let syncedTotalOdds: number | undefined;
+        let syncedPotentialPayout: number | undefined;
+        let syncedActualPayout: number | undefined;
+        let syncedItemIndex: number | undefined;
+        let syncedHomeTeam: string | undefined;
+        let syncedAwayTeam: string | undefined;
+
         set((state) => {
           let balanceDelta = 0;
           const nextCoupons = state.coupons.map((c) => {
             if (c.id !== couponId) return c;
             const wasPaid = isPaidCouponStatus(c.status);
+            const oldPaidPayout = Number(c.actualPayout) || computeCouponWinPayout(c);
+            let oddChanged = false;
+
             const newEvents = c.events.map((e, idx) => {
               const evKey = e.id || `ev-${idx}`;
               if (e.id !== eventId && evKey !== eventId) return e;
 
+              const isIndianPokerEv = isIndianPokerEvent(e);
+              const isYahtzeeEv = !isIndianPokerEv && isYahtzeeEvent(e);
+              const isPokerOrBonus =
+                !isIndianPokerEv &&
+                !isYahtzeeEv &&
+                (e.gameCategory === 'poker' ||
+                  String(e.sport || '').toUpperCase().includes('POKER') ||
+                  String(e.sport || '').toUpperCase() === 'BONUS');
+              const homeName = typeof e.homeTeam === 'string' ? e.homeTeam : e.homeTeam?.name;
+              const awayName = typeof e.awayTeam === 'string' ? e.awayTeam : e.awayTeam?.name;
+
+              const cleanPred =
+                typeof prediction === 'string' && prediction.trim().length > 0
+                  ? isIndianPokerEv
+                    ? normalizeIndianPokerPredictionLabel(prediction.trim())
+                    : isYahtzeeEv
+                      ? normalizeYahtzeePredictionLabel(prediction.trim())
+                      : isPokerOrBonus
+                        ? prediction.trim()
+                        : normalizeBetSelectionLabel(prediction.trim(), homeName, awayName)
+                  : e.prediction;
+              const cleanOdd =
+                typeof odd === 'number' && Number.isFinite(odd) && odd >= 1.01 ? odd : e.odd;
+              if (cleanOdd !== e.odd) {
+                oddChanged = true;
+              }
+              syncedPrediction = cleanPred;
+              syncedOdd = cleanOdd;
+              syncedItemIndex = idx;
+              syncedHomeTeam = homeName;
+              syncedAwayTeam = awayName;
+
+              const baseEv: MatchEvent = {
+                ...e,
+                prediction: cleanPred,
+                odd: cleanOdd,
+              };
+
               const isAcceptedStatus = status === 'Accepté' || status === 'En cours';
               const isWin = status === 'Gain' || status === 'Payé' || status === 'Gagné';
+
+              if (isIndianPokerEv) {
+                if (isAcceptedStatus) {
+                  return {
+                    ...baseEv,
+                    status: 'Accepté' as BetStatus,
+                    isLive: true,
+                  };
+                }
+                const nextIpRes = generateIndianPokerDrawForPrediction(
+                  cleanPred || '1X2. V1',
+                  isWin,
+                  `${e.id || e.roundCode || c.id}_${cleanPred}_${isWin ? 'W' : 'L'}`
+                );
+                return {
+                  ...baseEv,
+                  status: (isWin ? 'Gain' : 'Perdu') as BetStatus,
+                  isLive: false,
+                  actualScore: `${nextIpRes.score1}:${nextIpRes.score2}`,
+                  finalScore: `${nextIpRes.score1}:${nextIpRes.score2}`,
+                  halftimeScore: nextIpRes.winningComboLine,
+                  indianPokerResult: nextIpRes,
+                };
+              }
+
+              if (isYahtzeeEv) {
+                if (isAcceptedStatus) {
+                  return {
+                    ...baseEv,
+                    status: 'Accepté' as BetStatus,
+                    isLive: true,
+                  };
+                }
+                const nextYzRes = generateYahtzeeDrawForPrediction(
+                  cleanPred || '1X2. V1',
+                  isWin,
+                  `${e.id || e.roundCode || c.id}_${cleanPred}_${isWin ? 'W' : 'L'}`
+                );
+                return {
+                  ...baseEv,
+                  status: (isWin ? 'Gain' : 'Perdu') as BetStatus,
+                  isLive: false,
+                  actualScore: `${nextYzRes.score1}:${nextYzRes.score2}`,
+                  finalScore: `${nextYzRes.score1}:${nextYzRes.score2}`,
+                  halftimeScore: nextYzRes.diceLine,
+                  yahtzeeResult: nextYzRes,
+                };
+              }
               const rawFinal = score && score.includes('(') ? score.split('(')[0].trim() : score;
               const rawDetail = halftimeScore || (score && score.includes('(') ? score : e.halftimeScore);
 
               if (isAcceptedStatus) {
                 const updatedAcceptedEv: MatchEvent = {
-                  ...e,
+                  ...baseEv,
                   status: 'Accepté',
                   isLive: Boolean(e.isLive ?? true),
                   actualScore: rawFinal || e.actualScore,
@@ -473,14 +834,14 @@ export const useBetStore = create<BetState>()(
               }
 
               const completeScore = ensureTwoHalvesScoreFormat({
-                event: e,
+                event: baseEv,
                 rawScoreFinal: rawFinal,
                 rawScoreDetail: rawDetail,
                 isWin,
               });
               const normalizedStatus: BetStatus = isWin ? 'Gain' : 'Perdu';
               const updatedEv: MatchEvent = {
-                ...e,
+                ...baseEv,
                 actualScore: completeScore.scoreFinal,
                 finalScore: completeScore.scoreFinal,
                 status: normalizedStatus,
@@ -491,6 +852,17 @@ export const useBetStore = create<BetState>()(
               (updatedEv as any).scoreDetail = completeScore.scoreDetail;
               return updatedEv;
             });
+
+            let nextTotalOdds = c.totalOdds;
+            let nextPotentialPayout = c.potentialPayout;
+            if (oddChanged) {
+              const rawProd = newEvents.reduce(
+                (acc, ev) => acc * (Number(ev.odd) > 0 ? Number(ev.odd) : 1),
+                1
+              );
+              nextTotalOdds = Math.floor((rawProd + 1e-12) * 1000) / 1000;
+              nextPotentialPayout = roundMoney((Number(c.stake) || 0) * rawProd);
+            }
 
             const nonBonusEvents = newEvents.filter(
               (e) =>
@@ -530,20 +902,38 @@ export const useBetStore = create<BetState>()(
             }
             updatedCouponStatus = newCouponStatus;
 
-            const winPayout = computeCouponWinPayout(c);
+            const winPayout = computeCouponWinPayout({
+              ...c,
+              totalOdds: nextTotalOdds,
+              potentialPayout: nextPotentialPayout,
+            });
             if (newCouponStatus === 'Payé' && !wasPaid) {
               balanceDelta += winPayout;
             } else if (wasPaid && newCouponStatus !== 'Payé') {
-              balanceDelta -= Number(c.actualPayout) || winPayout;
+              balanceDelta -= oldPaidPayout;
+            } else if (wasPaid && newCouponStatus === 'Payé' && oddChanged) {
+              balanceDelta += winPayout - oldPaidPayout;
             }
+
+            const nextActualPayout = allWon
+              ? winPayout
+              : anyLost && allCompleted
+                ? 0
+                : c.actualPayout;
+
+            syncedTotalOdds = nextTotalOdds;
+            syncedPotentialPayout = nextPotentialPayout;
+            syncedActualPayout = nextActualPayout;
 
             return {
               ...c,
               events: newEvents,
+              totalOdds: nextTotalOdds,
+              potentialPayout: nextPotentialPayout,
               status: newCouponStatus,
               isLive: allCompleted ? false : c.isLive,
               completedCount: completedEventsCount,
-              actualPayout: allWon ? winPayout : anyLost && allCompleted ? 0 : c.actualPayout,
+              actualPayout: nextActualPayout,
             };
           });
 
@@ -553,7 +943,16 @@ export const useBetStore = create<BetState>()(
           };
         });
 
-        betApiService.updateBetScoreOnBackend(couponId, eventId, score, status, updatedCouponStatus);
+        betApiService.updateBetScoreOnBackend(couponId, eventId, score, status, updatedCouponStatus, {
+          prediction: syncedPrediction,
+          odd: syncedOdd,
+          totalOdds: syncedTotalOdds,
+          potentialPayout: syncedPotentialPayout,
+          actualPayout: syncedActualPayout,
+          itemIndex: syncedItemIndex,
+          homeTeam: syncedHomeTeam,
+          awayTeam: syncedAwayTeam,
+        });
       },
 
       toggleCashout: (couponId: string, amount?: number) => {

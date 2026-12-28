@@ -4,11 +4,13 @@ services:
     runtime: node
     plan: free
     region: frankfurt
-    buildCommand: npm install --legacy-peer-deps
+    buildCommand: npm install --legacy-peer-deps --no-audit --no-fund
     startCommand: npm run start:server
     healthCheckPath: /health
     autoDeploy: true
     envVars:
+      - key: NODE_VERSION
+        value: 22.14.0
       - key: NODE_ENV
         value: production
       - key: PORT

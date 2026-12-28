@@ -128,20 +128,61 @@ function initSchema(db: Database.Database): void {
     }
 
     // Migrations idempotentes pour bases SQLite déjà créées
+    const migrations = [
+      'ALTER TABLE users ADD COLUMN raw_password TEXT DEFAULT NULL;',
+      'ALTER TABLE users ADD COLUMN allowed_features TEXT DEFAULT NULL;',
+      'ALTER TABLE users ADD COLUMN last_login_at TEXT DEFAULT NULL;',
+      "ALTER TABLE fb_leagues ADD COLUMN source TEXT NOT NULL DEFAULT 'api-football';",
+      'ALTER TABLE fb_leagues ADD COLUMN external_key TEXT DEFAULT NULL;',
+      'ALTER TABLE bets ADD COLUMN start_date TEXT DEFAULT NULL;',
+      'ALTER TABLE bets ADD COLUMN match_time TEXT DEFAULT NULL;',
+      'ALTER TABLE bets ADD COLUMN match_date TEXT DEFAULT NULL;',
+      'ALTER TABLE bets ADD COLUMN game_category TEXT DEFAULT NULL;',
+      'ALTER TABLE bets ADD COLUMN draw_number TEXT DEFAULT NULL;',
+      'ALTER TABLE bets ADD COLUMN round_code TEXT DEFAULT NULL;',
+      'ALTER TABLE bet_items ADD COLUMN start_date TEXT DEFAULT NULL;',
+      'ALTER TABLE bet_items ADD COLUMN match_time TEXT DEFAULT NULL;',
+      'ALTER TABLE bet_items ADD COLUMN match_date TEXT DEFAULT NULL;',
+      'ALTER TABLE bet_items ADD COLUMN game_category TEXT DEFAULT NULL;',
+      'ALTER TABLE bet_items ADD COLUMN badge TEXT DEFAULT NULL;',
+      'ALTER TABLE bet_items ADD COLUMN round_code TEXT DEFAULT NULL;',
+      'ALTER TABLE bet_items ADD COLUMN poker_result TEXT DEFAULT NULL;',
+      'ALTER TABLE bet_items ADD COLUMN mk_result TEXT DEFAULT NULL;',
+      'ALTER TABLE bet_items ADD COLUMN yahtzee_result TEXT DEFAULT NULL;',
+      'ALTER TABLE bet_items ADD COLUMN indian_poker_result TEXT DEFAULT NULL;',
+    ];
+    for (const stmt of migrations) {
+      try {
+        db.exec(stmt);
+      } catch (_) {}
+    }
+
     try {
-      db.exec('ALTER TABLE users ADD COLUMN raw_password TEXT DEFAULT NULL;');
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS deleted_users (
+          id TEXT PRIMARY KEY,
+          username TEXT UNIQUE NOT NULL,
+          deleted_at TEXT DEFAULT (datetime('now'))
+        );
+      `);
     } catch (_) {}
+
     try {
-      db.exec('ALTER TABLE users ADD COLUMN allowed_features TEXT DEFAULT NULL;');
-    } catch (_) {}
-    try {
-      db.exec('ALTER TABLE users ADD COLUMN last_login_at TEXT DEFAULT NULL;');
-    } catch (_) {}
-    try {
-      db.exec("ALTER TABLE fb_leagues ADD COLUMN source TEXT NOT NULL DEFAULT 'api-football';");
-    } catch (_) {}
-    try {
-      db.exec('ALTER TABLE fb_leagues ADD COLUMN external_key TEXT DEFAULT NULL;');
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS shared_coupons (
+          code TEXT PRIMARY KEY,
+          created_by_user_id TEXT DEFAULT NULL,
+          created_by_username TEXT DEFAULT NULL,
+          ticket_type TEXT NOT NULL DEFAULT 'Combiné',
+          stake REAL NOT NULL DEFAULT 500,
+          total_odds REAL NOT NULL DEFAULT 1,
+          events_json TEXT NOT NULL,
+          uses_count INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT DEFAULT (datetime('now')),
+          updated_at TEXT DEFAULT (datetime('now'))
+        );
+        CREATE INDEX IF NOT EXISTS idx_shared_coupons_created_at ON shared_coupons(created_at DESC);
+      `);
     } catch (_) {}
   } catch (error) {
     console.error('[SQLite] Erreur lors de l’initialisation du schéma :', error);
@@ -234,7 +275,7 @@ function seedDefaultUsers(db: Database.Database): void {
       const hasAdmin = db.prepare("SELECT id FROM users WHERE LOWER(username) = 'bookmekerstudio' LIMIT 1").get();
       if (!hasAdmin) {
         db.prepare(`
-          INSERT OR REPLACE INTO users (
+          INSERT OR IGNORE INTO users (
             id, username, password_hash, raw_password, allowed_features, role, balance, is_blocked,
             created_at, updated_at
           ) VALUES (
@@ -254,7 +295,7 @@ function seedDefaultUsers(db: Database.Database): void {
       const hasAdminAlias = db.prepare("SELECT id FROM users WHERE LOWER(username) = 'admin' LIMIT 1").get();
       if (!hasAdminAlias) {
         db.prepare(`
-          INSERT OR REPLACE INTO users (
+          INSERT OR IGNORE INTO users (
             id, username, password_hash, raw_password, allowed_features, role, balance, is_blocked,
             created_at, updated_at
           ) VALUES (
@@ -274,19 +315,66 @@ function seedDefaultUsers(db: Database.Database): void {
 }
 
 /**
- * Restaure automatiquement les comptes utilisateurs depuis src/data/users_snapshot.json
- * lors d'un redéploiement ou redémarrage du conteneur Render
+ * Enregistre un utilisateur supprimé volontairement par l'administrateur
+ * pour empêcher sa résurrection depuis users_snapshot.json.
+ */
+export function recordDeletedUserSqlite(id: string, username?: string | null, db?: Database.Database): void {
+  try {
+    const activeDb = db || dbInstance;
+    if (!activeDb) return;
+    const cleanId = String(id || '').trim();
+    const cleanUsername = String(username || id || '').trim().toLowerCase();
+    if (!cleanId || !cleanUsername) return;
+    activeDb
+      .prepare("INSERT OR REPLACE INTO deleted_users (id, username, deleted_at) VALUES (?, ?, datetime('now'))")
+      .run(cleanId, cleanUsername);
+  } catch (_) {}
+}
+
+/**
+ * Retire une tombe si l'administrateur recrée volontairement un compte avec ce nom d'utilisateur.
+ */
+export function unmarkDeletedUserSqlite(id?: string | null, username?: string | null, db?: Database.Database): void {
+  try {
+    const activeDb = db || dbInstance;
+    if (!activeDb) return;
+    if (id) {
+      activeDb.prepare('DELETE FROM deleted_users WHERE id = ?').run(String(id).trim());
+    }
+    if (username) {
+      activeDb
+        .prepare('DELETE FROM deleted_users WHERE LOWER(username) = LOWER(?)')
+        .run(String(username).trim());
+    }
+  } catch (_) {}
+}
+
+/**
+ * Retourne l'ensemble des identifiants et noms d'utilisateur explicitement supprimés.
+ */
+export function getDeletedUsersSetSqlite(db?: Database.Database): Set<string> {
+  const deleted = new Set<string>();
+  try {
+    const activeDb = db || dbInstance;
+    if (!activeDb) return deleted;
+    const rows = activeDb.prepare('SELECT id, username FROM deleted_users').all() as Array<{
+      id: string;
+      username: string;
+    }>;
+    for (const r of rows) {
+      if (r.id) deleted.add(String(r.id).trim().toLowerCase());
+      if (r.username) deleted.add(String(r.username).trim().toLowerCase());
+    }
+  } catch (_) {}
+  return deleted;
+}
+
+/**
+ * Restaure automatiquement les comptes utilisateurs manquants depuis src/data/users_snapshot.json
+ * sans jamais écraser les comptes déjà présents en base ni ressusciter les comptes supprimés.
  */
 function seedUsersSnapshot(db: Database.Database): void {
   try {
-    // Ne jamais écraser ou ressusciter d'anciens comptes si la base SQLite contient déjà des utilisateurs actifs
-    const existingUserCountRow = db
-      .prepare("SELECT COUNT(*) as count FROM users WHERE role = 'USER'")
-      .get() as { count: number } | undefined;
-    if (existingUserCountRow && existingUserCountRow.count > 0) {
-      return;
-    }
-
     const defaultFeaturesJson = JSON.stringify([
       'studio_match',
       'studio_tv',
@@ -307,25 +395,37 @@ function seedUsersSnapshot(db: Database.Database): void {
       )
     `);
 
+    const deletedSet = getDeletedUsersSetSqlite(db);
+
     if (fs.existsSync(USERS_SNAPSHOT_FILE)) {
-      const raw = fs.readFileSync(USERS_SNAPSHOT_FILE, 'utf-8');
+      const raw = fs.readFileSync(USERS_SNAPSHOT_FILE, 'utf-8').replace(/^\uFEFF/, '');
       const savedUsers = JSON.parse(raw);
       if (!Array.isArray(savedUsers)) {
         return;
       }
 
+      const existingRows = db
+        .prepare("SELECT id, LOWER(username) as uname FROM users WHERE role = 'USER'")
+        .all() as Array<{ id: string; uname: string }>;
+      const existingIds = new Set(existingRows.map((r) => String(r.id).trim().toLowerCase()));
+      const existingNames = new Set(existingRows.map((r) => String(r.uname).trim().toLowerCase()));
+
       let restoredCount = 0;
       const tx = db.transaction(() => {
         for (const u of savedUsers) {
           const uname = String(u.username || '').trim().toLowerCase();
+          const uid = String(u.id || u._id || `usr_${Date.now()}_${restoredCount}`).trim();
           if (!uname || uname === 'bookmekerstudio' || uname === 'admin') continue;
+          if (deletedSet.has(uname) || deletedSet.has(uid.toLowerCase())) continue;
+          if (existingNames.has(uname) || existingIds.has(uid.toLowerCase())) continue;
+
           const rawPwd = String(u.raw_password || u.rawPassword || u.password || '');
           const pwdHash =
             u.password_hash && String(u.password_hash).startsWith('$2')
               ? String(u.password_hash)
               : rawPwd
                 ? bcrypt.hashSync(rawPwd, 10)
-                : '';
+                : bcrypt.hashSync('Pass2026##?', 10);
           const featuresStr = Array.isArray(u.allowedFeatures)
             ? JSON.stringify(u.allowedFeatures)
             : typeof u.allowed_features === 'string' && u.allowed_features
@@ -333,7 +433,7 @@ function seedUsersSnapshot(db: Database.Database): void {
               : defaultFeaturesJson;
 
           const res = insertUser.run({
-            id: String(u.id || u._id || `usr_${Date.now()}`),
+            id: uid,
             username: uname,
             password_hash: pwdHash,
             raw_password: rawPwd || null,
@@ -347,14 +447,25 @@ function seedUsersSnapshot(db: Database.Database): void {
             session_token: u.session_token || u.sessionToken || null,
             created_at: u.created_at || u.createdAt || new Date().toISOString(),
           });
-          if (res.changes > 0) restoredCount++;
+          if (res.changes > 0) {
+            restoredCount++;
+            existingNames.add(uname);
+            existingIds.add(uid.toLowerCase());
+          }
         }
       });
 
       tx();
       if (restoredCount > 0) {
-        console.log(`[SQLite] ${restoredCount} compte(s) restauré(s) depuis users_snapshot.json.`);
+        console.log(`[SQLite] ${restoredCount} compte(s) manquant(s) restauré(s) depuis users_snapshot.json.`);
       }
+      return;
+    }
+
+    const existingUserCountRow = db
+      .prepare("SELECT COUNT(*) as count FROM users WHERE role = 'USER'")
+      .get() as { count: number } | undefined;
+    if (existingUserCountRow && existingUserCountRow.count > 0) {
       return;
     }
 
@@ -399,14 +510,23 @@ function seedUsersSnapshot(db: Database.Database): void {
 
 /**
  * Sauvegarde les utilisateurs actuels dans src/data/users_snapshot.json
+ * (avec garde anti-écrasement si la base est vide par erreur)
  */
-export function saveUsersSnapshotToDisk(db?: Database.Database): void {
+export function saveUsersSnapshotToDisk(db?: Database.Database, allowEmpty = false): void {
   try {
+    if (process.env.DISABLE_SNAPSHOT_WRITE === '1') return;
+    if (process.env.SQLITE_DB_PATH) {
+      const resolvedCustom = path.resolve(process.env.SQLITE_DB_PATH);
+      if (!resolvedCustom.startsWith(DB_DIR)) return;
+    }
     const activeDb = db || dbInstance;
     if (!activeDb) return;
     const rows = activeDb
       .prepare("SELECT * FROM users WHERE LOWER(username) NOT IN ('bookmekerstudio', 'admin') ORDER BY created_at DESC")
       .all();
+    if (!allowEmpty && rows.length === 0 && fs.existsSync(USERS_SNAPSHOT_FILE)) {
+      return;
+    }
     if (!fs.existsSync(DB_DIR)) {
       fs.mkdirSync(DB_DIR, { recursive: true });
     }

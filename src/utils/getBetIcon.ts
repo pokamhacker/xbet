@@ -10,10 +10,10 @@ export const defaultSportsIcon: ImageSourcePropType = require('../../assets/icon
 export const eventsLayersIcon: ImageSourcePropType = require('../../assets/icons/ic_events_layers.png');
 export const mkIcon: ImageSourcePropType = require('../../assets/icons/mortal_kombat_dragon.png');
 
-export type RecognizedSportType = 'poker' | 'fifa' | 'mortalkombat' | 'football';
+export type RecognizedSportType = 'indianpoker' | 'yahtzee' | 'poker' | 'fifa' | 'mortalkombat' | 'football';
 
 /**
- * Vérifie si un sport, une ligue, un ticket ou un logo correspond à TVBet / Poker
+ * Vérifie si un sport, une ligue, un ticket ou un logo correspond à TVBet / Poker (hors Yahtzee & IndianPoker)
  */
 export const isTvBetOrPokerSport = (categoryOrEvent?: any): boolean => {
   if (!categoryOrEvent) return false;
@@ -28,6 +28,17 @@ export const isTvBetOrPokerSport = (categoryOrEvent?: any): boolean => {
         categoryOrEvent.category,
         categoryOrEvent.badge,
       ].filter(Boolean).join(' ').toLowerCase();
+
+  if (
+    str.includes('yahtzee') ||
+    str.includes("poker d'as") ||
+    str.includes('poker d’as') ||
+    str.includes('indianpoker') ||
+    str.includes('indian poker') ||
+    str.includes('cyber poker')
+  ) {
+    return false;
+  }
 
   return str.includes('poker') || str.includes('tvbet') || str.includes('poke');
 };
@@ -75,6 +86,28 @@ export const getEventGameType = (event?: any): RecognizedSportType => {
     .filter(Boolean)
     .join(' ')
     .toLowerCase();
+
+  if (
+    raw.includes('indianpoker') ||
+    raw.includes('indian poker') ||
+    raw.includes('cyber poker') ||
+    event.gameCategory === 'indianpoker' ||
+    event.isIndianPoker === true ||
+    (event.badge && String(event.badge).toUpperCase() === 'INDIANPOKER')
+  ) {
+    return 'indianpoker';
+  }
+
+  if (
+    raw.includes('yahtzee') ||
+    raw.includes("poker d'as") ||
+    raw.includes('poker d’as') ||
+    event.gameCategory === 'yahtzee' ||
+    event.isYahtzee === true ||
+    (event.badge && String(event.badge).toUpperCase() === 'YAHTZEE')
+  ) {
+    return 'yahtzee';
+  }
 
   if (
     raw.includes('poker') ||

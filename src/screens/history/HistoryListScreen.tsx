@@ -22,6 +22,7 @@ import { useBetStore, isLegacyDefaultCoupon } from '../../store/useBetStore';
 import { useCouponStore } from '../../store/couponStore';
 import { useAuthStore } from '../../store/authStore';
 import { useThemeStore } from '../../stores/themeStore';
+import { useTranslation } from '../../store/languageStore';
 import { BetSlip } from '../../types/bet';
 import { getEventLiveProgress } from '../../utils/dateFormatter';
 import {
@@ -29,8 +30,9 @@ import {
   getScreenBgColor,
   getStatusBarStyleForTheme,
 } from '../../theme/themes';
-import { getTopSafeInset, useSyncTopSafeAreaColor } from '../../utils/systemTopBar';
+import { getTopSafeInset, useSyncTopSafeAreaColor, useSyncModalTopSafeArea } from '../../utils/systemTopBar';
 import { ScoreEditorModal } from '../../components/ScoreEditorModal';
+import { BalanceEditorModal } from '../../components/modals/BalanceEditorModal';
 import { useResponsive } from '../../utils/responsive';
 import {
   getCouponPrincipalBadge,
@@ -46,13 +48,20 @@ import {
   OneXBetPriceTagIcon,
   OneXBetStatementCardIcon,
 } from '../../components/history/OneXBetIcons';
+import { YahtzeeDiceIcon } from '../../components/yahtzee/YahtzeeIcons';
+import { isYahtzeeEvent } from '../../utils/yahtzeeEngine';
+import { IndianPokerChipIcon } from '../../components/indianpoker/IndianPokerIcons';
+import {
+  isIndianPokerEvent,
+  isIndianPokerCouponOnly,
+} from '../../utils/indianPokerEngine';
 
 // ============================================================================
 // ICÔNES LOCALES DEPUIS LE DOSSIER ASSETS
 // ============================================================================
 export const ASSET_ICONS = {
   combine: require('../../../assets/icons/cvv1.png'),
-  combineAlt: require('../../../assets/icons/ic_combine.png'),
+  combineAlt: require('../../../assets/icons/cvv1.png'),
   football: require('../../../assets/icons/football.png'),
   fifa: require('../../../assets/icons/fifa.png'),
   poker: require('../../../assets/icons/poker.png'),
@@ -113,47 +122,48 @@ export const OfficialStatementCardIcon: React.FC<{
   </Svg>
 );
 
-// 3. Icône Cloche officielle (dôme arrondi lisse + battant plein détaché en demi-lune)
+// 3. Icône Cloche officielle (trait fluide arrondi, base bombée + battant plein en demi-lune)
 export const OfficialBellIcon: React.FC<{
   size?: number;
   color?: string;
-}> = ({ size = 20, color = '#577089' }) => (
+}> = ({ size = 20, color = '#587A9B' }) => (
   <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" style={{ width: size, height: size }}>
     <Path
-      d="M6.5 10C6.5 6.8 8.9 4.5 12 4.5C15.1 4.5 17.5 6.8 17.5 10V13.2C17.5 14.5 18.4 15.5 19.3 16.3H4.7C5.6 15.5 6.5 14.5 6.5 13.2V10Z"
+      d="M12 3.6C8.55 3.6 6.95 6.05 6.75 9.2C6.6 11.45 5.6 13.15 4.55 14.5C3.85 15.42 4.38 16.65 5.55 16.85Q12 18.1 18.45 16.85C19.62 16.65 20.15 15.42 19.45 14.5C18.4 13.15 17.4 11.45 17.25 9.2C17.05 6.05 15.45 3.6 12 3.6Z"
       stroke={color}
-      strokeWidth={1.9}
+      strokeWidth={2.55}
       strokeLinecap="round"
       strokeLinejoin="round"
     />
     <Path
-      d="M9.7 18.6C9.9 20 10.8 20.8 12 20.8C13.2 20.8 14.1 20 14.3 18.6H9.7Z"
+      d="M9.15 19.75H14.85C14.2 21.35 13.25 22.1 12 22.1C10.75 22.1 9.8 21.35 9.15 19.75Z"
       fill={color}
     />
   </Svg>
 );
 
-// 4. Icône 3 Calques empilés (losange supérieur plein + 2 chevrons inférieurs)
+// 4. Icône 3 Calques empilés calibrée au pixel sur la référence officielle 1xBet (point bleu)
+// Losange supérieur isométrique 2:1 compact + 2 chevrons fins et serrés
 export const OfficialLayersIcon: React.FC<{
   size?: number;
   color?: string;
-}> = ({ size = 15, color = '#6E849B' }) => (
+}> = ({ size = 15, color = '#5E7A93' }) => (
   <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" style={{ width: size, height: size }}>
     <Path
-      d="M11.1 2.9L3.3 7.1C2.5 7.5 2.5 8.5 3.3 8.9L11.1 13.1C11.7 13.4 12.3 13.4 12.9 13.1L20.7 8.9C21.5 8.5 21.5 7.5 20.7 7.1L12.9 2.9C12.3 2.6 11.7 2.6 11.1 2.9Z"
+      d="M11.15 4.45L2.9 8.35C2.15 8.7 2.15 9.65 2.9 10.0L11.15 13.9C11.68 14.15 12.32 14.15 12.85 13.9L21.1 10.0C21.85 9.65 21.85 8.7 21.1 8.35L12.85 4.45C12.32 4.2 11.68 4.2 11.15 4.45Z"
       fill={color}
     />
     <Path
-      d="M3.2 12.4L11.2 16.7C11.7 17 12.3 17 12.8 16.7L20.8 12.4"
+      d="M3.0 13.55L11.2 17.45C11.7 17.68 12.3 17.68 12.8 17.45L21.0 13.55"
       stroke={color}
-      strokeWidth={2.2}
+      strokeWidth={2.05}
       strokeLinecap="round"
       strokeLinejoin="round"
     />
     <Path
-      d="M3.2 16.9L11.2 21.2C11.7 21.5 12.3 21.5 12.8 21.2L20.8 16.9"
+      d="M3.0 17.35L11.2 21.25C11.7 21.48 12.3 21.48 12.8 21.25L21.0 17.35"
       stroke={color}
-      strokeWidth={2.2}
+      strokeWidth={2.05}
       strokeLinecap="round"
       strokeLinejoin="round"
     />
@@ -197,24 +207,52 @@ export const HistoryAvatarBadge: React.FC<{
   const leagueStr = String(league || '').toLowerCase();
   const catStr = String(gameCategory || '').toLowerCase();
 
-  const isCombine = typeStr.includes('combin') || typeStr.includes('multi');
+  const isCombine =
+    typeStr.includes('combin') ||
+    typeStr.includes('multi') ||
+    (Array.isArray(events) && events.length > 1);
+  const isIndianPoker =
+    !isCombine &&
+    isIndianPokerCouponOnly({
+      sport,
+      league,
+      gameCategory,
+      events,
+    });
+  const isYahtzee =
+    !isCombine &&
+    !isIndianPoker &&
+    isYahtzeeEvent({
+      sport,
+      league,
+      gameCategory,
+      events,
+    });
   const isPoker =
-    catStr === 'poker' ||
-    sportStr.includes('poker') ||
-    sportStr.includes('tvbet') ||
-    leagueStr.includes('poker') ||
-    typeStr.includes('poker') ||
-    Boolean(
-      events?.some(
-        (e: any) =>
-          e.isPoker ||
-          String(e.sport || '').toLowerCase().includes('poker') ||
-          String(e.sport || '').toLowerCase().includes('tvbet') ||
-          String(e.league || '').toLowerCase().includes('poker') ||
-          String(e.league || '').toLowerCase().includes('tvbet')
-      )
-    );
+    !isCombine &&
+    !isIndianPoker &&
+    !isYahtzee &&
+    (catStr === 'poker' ||
+      sportStr.includes('poker') ||
+      sportStr.includes('tvbet') ||
+      leagueStr.includes('poker') ||
+      typeStr.includes('poker') ||
+      Boolean(
+        events?.some(
+          (e: any) =>
+            !isIndianPokerEvent(e) &&
+            !isYahtzeeEvent(e) &&
+            (e.isPoker ||
+              String(e.sport || '').toLowerCase().includes('poker') ||
+              String(e.sport || '').toLowerCase().includes('tvbet') ||
+              String(e.league || '').toLowerCase().includes('poker') ||
+              String(e.league || '').toLowerCase().includes('tvbet'))
+        )
+      ));
   const isFifa =
+    !isCombine &&
+    !isIndianPoker &&
+    !isYahtzee &&
     !isPoker &&
     (typeStr.includes('fifa') ||
       sportStr.includes('fifa') ||
@@ -231,6 +269,10 @@ export const HistoryAvatarBadge: React.FC<{
     ? (currentTheme.status?.perdu || '#E52535')
     : (currentTheme.status?.accepte || currentTheme.primary || '#4381C5');
 
+  const isOneXBetDark =
+    Boolean(currentTheme?.isDark) &&
+    String(currentTheme?.name || currentTheme?.key || '').toLowerCase() === '1xbet-dark';
+
   const badgeBorderColor = currentTheme.cardBackground || '#FFFFFF';
   const iconTint = isPoker
     ? (currentTheme as any).iconSlate || (currentTheme.isDark ? '#8A9DB0' : '#587490')
@@ -239,18 +281,41 @@ export const HistoryAvatarBadge: React.FC<{
     : '#768EA5';
 
   return (
-    <View style={styles.avatarWrapNoBg}>
-      {isPoker ? (
-        <OneXBetPokerCardsIcon
-          size={28}
-          color={iconTint}
-          cutoutColor={badgeBorderColor}
-        />
-      ) : isCombine ? (
+    <View
+      style={[
+        styles.avatarWrapNoBg,
+        isOneXBetDark && {
+          width: 38,
+          height: 38,
+          borderRadius: 19,
+          backgroundColor: '#192534',
+        },
+      ]}
+    >
+      {isCombine ? (
         <Image
           source={ASSET_ICONS.combine}
           style={[styles.avatarIconCombineDirect, { tintColor: iconTint }]}
           resizeMode="contain"
+        />
+      ) : isIndianPoker ? (
+        <IndianPokerChipIcon
+          size={26}
+          variant="monochrome"
+          color={iconTint}
+          cutoutColor={isOneXBetDark ? '#192534' : badgeBorderColor}
+        />
+      ) : isYahtzee ? (
+        <YahtzeeDiceIcon
+          size={26}
+          color={iconTint}
+          cutoutColor={isOneXBetDark ? '#192534' : badgeBorderColor}
+        />
+      ) : isPoker ? (
+        <OneXBetPokerCardsIcon
+          size={28}
+          color={iconTint}
+          cutoutColor={badgeBorderColor}
         />
       ) : isFifa ? (
         <Image
@@ -314,12 +379,15 @@ export const HistoryCard: React.FC<HistoryCardProps> = ({
   isSelected = false,
 }) => {
   const { currentTheme, brandChoice } = useThemeStore();
+  const { t, translateStatus, translateType } = useTranslation();
   const isDark = Boolean(currentTheme?.isDark);
   const themeNameLower = String(currentTheme?.name || currentTheme?.key || '').toLowerCase();
   const is1xBetTheme =
     brandChoice === '1xbet' ||
     themeNameLower === '1xbet' ||
     themeNameLower.startsWith('1xbet');
+  const isOneXBetDark =
+    is1xBetTheme && isDark && !themeNameLower.includes('black');
 
   const statusStr = String(coupon.status || 'Accepté').toLowerCase();
   const isPaid =
@@ -330,13 +398,19 @@ export const HistoryCard: React.FC<HistoryCardProps> = ({
   const isLost = statusStr.includes('perdu') || statusStr === 'lost';
   const isAccepted = !isPaid && !isLost;
 
+  const isIndianPoker = isIndianPokerCouponOnly(coupon);
+  const isYahtzee = !isIndianPoker && isYahtzeeEvent(coupon);
   const isPoker =
-    coupon.gameCategory === 'poker' ||
-    String(coupon.sport || '').toLowerCase().includes('poker') ||
-    String(coupon.league || '').toLowerCase().includes('poker') ||
-    coupon.badge === 'POKE';
+    !isIndianPoker &&
+    !isYahtzee &&
+    (coupon.gameCategory === 'poker' ||
+      String(coupon.sport || '').toLowerCase().includes('poker') ||
+      String(coupon.league || '').toLowerCase().includes('poker') ||
+      coupon.badge === 'POKE');
 
   const isFifa =
+    !isIndianPoker &&
+    !isYahtzee &&
     !isPoker &&
     (String(coupon.sport || '').toLowerCase().includes('fifa') ||
       String(coupon.league || '').toLowerCase().includes('fifa') ||
@@ -356,26 +430,33 @@ export const HistoryCard: React.FC<HistoryCardProps> = ({
   const isLive = Boolean(
     coupon.isLive ||
       (isAccepted &&
-        (coupon.events && coupon.events.length > 0
-          ? coupon.events.some(
-              (ev: any) =>
-                getEventLiveProgress(ev).isLive ||
-                Boolean(ev.isFifa) ||
-                String(ev.sport || '').toUpperCase().includes('FIFA') ||
-                String(ev.league || '').toUpperCase().includes('FIFA') ||
-                Boolean(ev.isPoker) ||
-                String(ev.sport || '').toUpperCase().includes('POKER') ||
-                String(ev.sport || '').toUpperCase().includes('TVBET')
-            )
-          : getEventLiveProgress(coupon).isLive ||
-            Boolean((coupon as any).isFifa) ||
-            String(coupon.sport || '').toUpperCase().includes('FIFA') ||
-            String(coupon.league || '').toUpperCase().includes('FIFA') ||
-            Boolean((coupon as any).isPoker) ||
-            String(coupon.sport || '').toUpperCase().includes('POKER') ||
-            String(coupon.sport || '').toUpperCase().includes('TVBET')))
+        (isIndianPoker ||
+          isYahtzee ||
+          (coupon.events && coupon.events.length > 0
+            ? coupon.events.some(
+                (ev: any) =>
+                  getEventLiveProgress(ev).isLive ||
+                  isIndianPokerEvent(ev) ||
+                  isYahtzeeEvent(ev) ||
+                  Boolean(ev.isFifa) ||
+                  String(ev.sport || '').toUpperCase().includes('FIFA') ||
+                  String(ev.league || '').toUpperCase().includes('FIFA') ||
+                  Boolean(ev.isPoker) ||
+                  String(ev.sport || '').toUpperCase().includes('POKER') ||
+                  String(ev.sport || '').toUpperCase().includes('TVBET')
+              )
+            : getEventLiveProgress(coupon).isLive ||
+              Boolean((coupon as any).isFifa) ||
+              String(coupon.sport || '').toUpperCase().includes('FIFA') ||
+              String(coupon.league || '').toUpperCase().includes('FIFA') ||
+              Boolean((coupon as any).isPoker) ||
+              String(coupon.sport || '').toUpperCase().includes('POKER') ||
+              String(coupon.sport || '').toUpperCase().includes('TVBET'))))
   );
-  const statusLabel = isAccepted ? 'Accepté' : isPaid ? 'Payé' : 'Perdu';
+  const statusLabel = translateStatus(
+    isAccepted ? 'Accepté' : isPaid ? 'Payé' : 'Perdu',
+    'ticket'
+  );
   const statusColor = isPaid
     ? (currentTheme.status?.paye || '#47B15D')
     : isLost
@@ -386,7 +467,8 @@ export const HistoryCard: React.FC<HistoryCardProps> = ({
     (coupon.events && coupon.events.length > 1) ||
     coupon.type === 'Combiné' ||
     String(coupon.type || '').toLowerCase().includes('combin');
-  const typeLabel = isCombine ? 'Combiné' : 'Simple';
+  const rawTypeCode = isCombine ? 'Combiné' : 'Simple';
+  const typeLabel = translateType(rawTypeCode);
   const rawEventsArr = coupon.events || [];
   const hasExistingBonus = rawEventsArr.some((ev: any) => isBonusEventLike(ev));
   const nonBonusMatchCount = rawEventsArr.filter((ev: any) => !isBonusEventLike(ev)).length;
@@ -478,13 +560,13 @@ export const HistoryCard: React.FC<HistoryCardProps> = ({
 
           {/* Avatar avec badge */}
           <HistoryAvatarBadge
-            type={typeLabel}
+            type={rawTypeCode}
             status={coupon.status}
             sport={coupon.sport || coupon.events?.[0]?.sport}
             league={coupon.league || coupon.events?.[0]?.league}
             gameCategory={coupon.gameCategory}
             events={coupon.events}
-            size={40}
+            size={34}
           />
 
           {/* Informations centrales */}
@@ -511,9 +593,9 @@ export const HistoryCard: React.FC<HistoryCardProps> = ({
 
               {isCombine && (
                 <View style={styles.combineLayersGroup}>
-                  <View style={{ marginRight: 4 }}>
+                  <View style={{ marginRight: 3 }}>
                     <OfficialLayersIcon
-                      size={14.5}
+                      size={13.5}
                       color={currentTheme.textSecondary}
                     />
                   </View>
@@ -535,16 +617,10 @@ export const HistoryCard: React.FC<HistoryCardProps> = ({
               )}
 
               {isLive && !pillBadgeText && (
-                is1xBetTheme ? (
-                  <View style={styles.liveHistoryBadge1xBet}>
-                    <Text style={styles.liveHistoryText1xBet}>EN DIRECT</Text>
-                  </View>
-                ) : (
-                  <View style={styles.liveHistoryBadge}>
-                    <View style={styles.liveHistoryDot} />
-                    <Text style={styles.liveHistoryText}>En direct</Text>
-                  </View>
-                )
+                <View style={styles.liveHistoryBadge}>
+                  <View style={styles.liveHistoryDot} />
+                  <Text style={styles.liveHistoryText}>{t('status.live')}</Text>
+                </View>
               )}
             </View>
           </View>
@@ -555,11 +631,11 @@ export const HistoryCard: React.FC<HistoryCardProps> = ({
               <TouchableOpacity
                 style={styles.cardBellBtn}
                 onPress={() =>
-                  Alert.alert('Notifications', 'Notifications activées pour ce pari.')
+                  Alert.alert(t('history.notificationsTitle'), t('history.notificationsEnabled'))
                 }
               >
                 <OfficialBellIcon
-                  size={20}
+                  size={21}
                   color={isDark ? currentTheme.textSecondary : (currentTheme.activeIcon || currentTheme.primary || '#4A83C4')}
                 />
               </TouchableOpacity>
@@ -569,7 +645,7 @@ export const HistoryCard: React.FC<HistoryCardProps> = ({
               onPress={onPressOptions || onPress}
             >
               <OfficialThreeDotsIcon
-                size={18}
+                size={19}
                 color={isDark ? currentTheme.textSecondary : (currentTheme.activeIcon || currentTheme.primary || '#4A83C4')}
               />
             </TouchableOpacity>
@@ -600,7 +676,7 @@ export const HistoryCard: React.FC<HistoryCardProps> = ({
               { color: currentTheme.textSecondary },
             ]}
           >
-            Cotes:
+            {`${t('common.odds')}:`}
           </Text>
           <Text
             style={[
@@ -620,7 +696,7 @@ export const HistoryCard: React.FC<HistoryCardProps> = ({
               { color: currentTheme.textSecondary },
             ]}
           >
-            Mise:
+            {`${t('common.stake')}:`}
           </Text>
           <Text
             style={[
@@ -641,7 +717,7 @@ export const HistoryCard: React.FC<HistoryCardProps> = ({
                 { color: currentTheme.textSecondary },
               ]}
             >
-              Gains potentiels:
+              {`${t('common.potentialWinnings')}:`}
             </Text>
             <Text
               style={[
@@ -662,7 +738,7 @@ export const HistoryCard: React.FC<HistoryCardProps> = ({
                 { color: currentTheme.textSecondary },
               ]}
             >
-              Gains:
+              {`${t('common.winnings')}:`}
             </Text>
             <Text
               style={[
@@ -683,7 +759,7 @@ export const HistoryCard: React.FC<HistoryCardProps> = ({
               { color: currentTheme.textSecondary },
             ]}
           >
-            Statut:
+            {`${t('common.status')}:`}
           </Text>
           <Text
             style={[
@@ -705,17 +781,17 @@ export const HistoryCard: React.FC<HistoryCardProps> = ({
 export default function HistoryListScreen() {
   const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
-  const { contentContainerStyle, modalSheetStyle } = useResponsive();
-  const { coupons, balance, deposit, validateCouponWithResult, deleteCoupon, deleteCoupons } =
+  const { contentContainerStyle, modalSheetStyle, bottomTabBarHeight } = useResponsive();
+  const { coupons, balance, deposit, withdraw, setBalance, validateCouponWithResult, deleteCoupon, deleteCoupons } =
     useBetStore();
   const currentUser = useAuthStore((s) => s.currentUser);
   const { currentTheme, brandChoice } = useThemeStore();
+  const { t, locale } = useTranslation();
   const isDark = Boolean(currentTheme?.isDark);
   const headerBg = getHeaderBgColor(currentTheme);
   const screenBg = getScreenBgColor(currentTheme);
   const statusBarStyle = getStatusBarStyleForTheme(currentTheme, headerBg);
   const topInset = getTopSafeInset(insets.top);
-  useSyncTopSafeAreaColor(headerBg, statusBarStyle === 'light-content');
   const isParipesa =
     brandChoice === 'paripesa' ||
     (currentTheme?.name || '').toLowerCase().includes('paripesa');
@@ -724,6 +800,8 @@ export default function HistoryListScreen() {
     brandChoice === '1xbet' ||
     themeNameLower === '1xbet' ||
     themeNameLower.startsWith('1xbet');
+  const isOneXBetDark =
+    is1xBetTheme && isDark && !themeNameLower.includes('black');
 
   // Scroll tracking pour le repli du solde
   const scrollY = useRef(new Animated.Value(0)).current;
@@ -741,8 +819,21 @@ export default function HistoryListScreen() {
   const [selectedCouponForOptions, setSelectedCouponForOptions] = useState<BetSlip | null>(null);
   const [isSaleActive, setIsSaleActive] = useState(false);
   const [isHeaderExpanded, setIsHeaderExpanded] = useState(true);
+  const [showMiniBalance, setShowMiniBalance] = useState(false);
   const [isSelectionMode, setIsSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+
+  const effectiveTopHeaderBg =
+    isOneXBetDark && !(showMiniBalance || !isHeaderExpanded) ? screenBg : headerBg;
+  useSyncTopSafeAreaColor(effectiveTopHeaderBg, statusBarStyle === 'light-content');
+  useSyncModalTopSafeArea(
+    isPeriodModalVisible ||
+      isFilterModalVisible ||
+      isDepositModalVisible ||
+      isOptionsModalVisible,
+    effectiveTopHeaderBg,
+    isDark ? 0.56 : 0.44
+  );
 
   // Solde principal formaté (ex: 6 277 309.67 ₣)
   const balanceValue =
@@ -778,11 +869,9 @@ export default function HistoryListScreen() {
     const totalBets = displayCoupons.length;
     const totalAmount = displayCoupons.reduce((sum, c) => sum + (Number(c.stake) || 0), 0);
     const roundedAmount = Math.round(totalAmount * 100) / 100;
-    return `Paris: ${totalBets} · ${roundedAmount.toLocaleString('fr-FR')} ₣`;
-  }, [displayCoupons]);
-
-  // Suivi du scroll pour afficher le mini-solde dans le header fixe une fois le bloc supérieur défilé
-  const [showMiniBalance, setShowMiniBalance] = useState(false);
+    const formattedAmt = `${roundedAmount.toLocaleString(locale)} ₣`;
+    return t('history.betsCountLabel', { count: totalBets, amount: formattedAmt });
+  }, [displayCoupons, locale, t]);
 
   const miniHeaderBalanceOpacity = scrollY.interpolate({
     inputRange: [50, 95],
@@ -927,11 +1016,14 @@ export default function HistoryListScreen() {
           style={[
             styles.fixedHeader1xBet,
             {
-              backgroundColor: headerBg,
+              backgroundColor:
+                isOneXBetDark && !(showMiniBalance || !isHeaderExpanded)
+                  ? screenBg
+                  : headerBg,
               borderBottomColor: currentTheme.divider || '#E6ECF2',
               borderBottomWidth: showMiniBalance || !isHeaderExpanded ? 1 : 0,
               paddingTop: topInset,
-              height: (showMiniBalance || !isHeaderExpanded ? 54 : 46) + topInset,
+              height: (showMiniBalance || !isHeaderExpanded ? 50 : 42) + topInset,
             },
           ]}
         >
@@ -947,15 +1039,21 @@ export default function HistoryListScreen() {
               <Text
                 style={[
                   styles.headerTitleText1xBet,
-                  { color: isDark ? currentTheme.textPrimary : '#5C748B' },
+                  {
+                    color: isOneXBetDark
+                      ? '#8CA4BD'
+                      : isDark
+                        ? currentTheme.textPrimary
+                        : '#5C748B',
+                  },
                 ]}
               >
-                Historique des paris
+                {t('history.title')}
               </Text>
               <Ionicons
                 name="chevron-down"
                 size={15}
-                color={isDark ? currentTheme.textSecondary : '#5C748B'}
+                color={isOneXBetDark ? '#8CA4BD' : isDark ? currentTheme.textSecondary : '#5C748B'}
                 style={{ marginLeft: 5, marginTop: 1 }}
               />
             </TouchableOpacity>
@@ -998,7 +1096,7 @@ export default function HistoryListScreen() {
               accessibilityLabel="Voir coupons"
             >
               <OneXBetStatementCardIcon
-                size={23}
+                size={25}
                 color={isDark ? currentTheme.textSecondary : '#517391'}
                 cutoutColor={headerBg}
               />
@@ -1013,7 +1111,7 @@ export default function HistoryListScreen() {
               backgroundColor: headerBg,
               borderBottomColor: currentTheme.divider || currentTheme.border,
               paddingTop: topInset,
-              height: 52 + topInset,
+              height: 46 + topInset,
             },
           ]}
         >
@@ -1032,7 +1130,7 @@ export default function HistoryListScreen() {
                   { color: currentTheme.textPrimary },
                 ]}
               >
-                Historique des paris
+                {t('history.title')}
               </Text>
               <Ionicons
                 name="chevron-down"
@@ -1097,7 +1195,7 @@ export default function HistoryListScreen() {
               accessibilityLabel="Voir coupons"
             >
               <OfficialStatementCardIcon
-                size={22}
+                size={24}
                 color={isDark ? currentTheme.textSecondary : (isParipesa ? currentTheme.primary : '#577089')}
               />
             </TouchableOpacity>
@@ -1231,43 +1329,17 @@ export default function HistoryListScreen() {
               }}
               onPressOptions={() => handleOpenOptions(item)}
             />
-
-            {/* Bannière promo verte "Bien joué !" identique à la vidéo 1xBet après la 1ère carte */}
-            {is1xBetTheme && index === 0 && (
-              <TouchableOpacity
-                activeOpacity={0.9}
-                onPress={() => setIsDepositModalVisible(true)}
-                style={styles.promoBannerTouch}
-              >
-                <LinearGradient
-                  colors={['#47BF5E', '#62D46A', '#7CE672']}
-                  start={{ x: 0, y: 0.5 }}
-                  end={{ x: 1, y: 0.5 }}
-                  style={styles.promoBannerGradient}
-                >
-                  <View style={styles.promoBannerTextCol}>
-                    <Text style={styles.promoBannerTitle}>Bien joué !</Text>
-                    <Text style={styles.promoBannerSubtitle} numberOfLines={1}>
-                      Augmentez vos gains dès maintenant
-                    </Text>
-                  </View>
-                  <View style={styles.promoBannerArtWrap}>
-                    <OneXBetBanknotesArt width={100} height={60} />
-                  </View>
-                </LinearGradient>
-              </TouchableOpacity>
-            )}
           </View>
         )}
         ListHeaderComponent={
           isHeaderExpanded ? (
             is1xBetTheme ? (
-              <View style={{ marginBottom: 8 }}>
+              <View style={{ marginBottom: 7 }}>
                 {/* BLOC SUPÉRIEUR 1XBET : COMPTE PRINCIPAL CENTRÉ + 3 TUILES (Déposer / Vente / Filtres) */}
                 <View
                   style={[
                     styles.collapsibleBalanceBlock1xBet,
-                    { backgroundColor: headerBg },
+                    { backgroundColor: isOneXBetDark ? screenBg : headerBg },
                   ]}
                 >
                   <Text
@@ -1276,7 +1348,7 @@ export default function HistoryListScreen() {
                       { color: isDark ? currentTheme.textSecondary : '#5C748B' },
                     ]}
                   >
-                    Compte principal
+                    {t('history.mainAccount')}
                   </Text>
 
                   <TouchableOpacity
@@ -1285,6 +1357,9 @@ export default function HistoryListScreen() {
                     onPress={() => setIsDepositModalVisible(true)}
                   >
                     <Text
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.78}
                       style={[
                         styles.bigBalanceText1xBet,
                         { color: currentTheme.textPrimary },
@@ -1307,9 +1382,11 @@ export default function HistoryListScreen() {
                       style={[
                         styles.actionTile1xBet,
                         {
-                          backgroundColor: isDark
-                            ? 'rgba(71, 177, 93, 0.16)'
-                            : '#DDF1E1',
+                          backgroundColor: isOneXBetDark
+                            ? '#1F3F38'
+                            : isDark
+                              ? 'rgba(71, 177, 93, 0.16)'
+                              : '#E7F6EC',
                         },
                       ]}
                       activeOpacity={0.82}
@@ -1317,18 +1394,18 @@ export default function HistoryListScreen() {
                     >
                       <View style={styles.actionTileIconWrap}>
                         <OneXBetDepositWalletIcon
-                          size={27}
-                          color={isDark ? '#58D170' : '#4BB960'}
-                          cutoutColor={isDark ? '#1D2E27' : '#DDF1E1'}
+                          size={24}
+                          color={isOneXBetDark ? '#48B85C' : isDark ? '#58D170' : '#4BB960'}
+                          cutoutColor={isOneXBetDark ? '#1F3F38' : isDark ? '#1D2E27' : '#E7F6EC'}
                         />
                       </View>
                       <Text
                         style={[
                           styles.actionTileLabel1xBet,
-                          { color: isDark ? '#58D170' : '#45A858' },
+                          { color: isOneXBetDark ? '#48B85C' : isDark ? '#58D170' : '#45A858' },
                         ]}
                       >
-                        Déposer
+                        {t('history.deposit')}
                       </Text>
                     </TouchableOpacity>
 
@@ -1337,13 +1414,17 @@ export default function HistoryListScreen() {
                       style={[
                         styles.actionTile1xBet,
                         {
-                          backgroundColor: isSaleActive
-                            ? isDark
-                              ? 'rgba(67, 129, 197, 0.28)'
-                              : '#D3E9F9'
-                            : isDark
-                            ? '#1E2838'
-                            : '#E8EBF2',
+                          backgroundColor: isOneXBetDark
+                            ? isSaleActive
+                              ? '#2A4462'
+                              : '#223244'
+                            : isSaleActive
+                              ? isDark
+                                ? 'rgba(67, 129, 197, 0.28)'
+                                : '#D3E9F9'
+                              : isDark
+                                ? '#1E2838'
+                                : '#EEF2F7',
                         },
                       ]}
                       activeOpacity={0.82}
@@ -1354,16 +1435,20 @@ export default function HistoryListScreen() {
                     >
                       <View style={styles.actionTileIconWrap}>
                         <OneXBetPriceTagIcon
-                          size={24}
-                          color={isDark ? '#5B9BE0' : '#4381C5'}
+                          size={22}
+                          color={isOneXBetDark ? '#4E8ED1' : isDark ? '#5B9BE0' : '#4381C5'}
                           cutoutColor={
-                            isSaleActive
-                              ? isDark
-                                ? '#203349'
-                                : '#D3E9F9'
-                              : isDark
-                              ? '#1E2838'
-                              : '#E8EBF2'
+                            isOneXBetDark
+                              ? isSaleActive
+                                ? '#2A4462'
+                                : '#223244'
+                              : isSaleActive
+                                ? isDark
+                                  ? '#203349'
+                                  : '#D3E9F9'
+                                : isDark
+                                  ? '#1E2838'
+                                  : '#EEF2F7'
                           }
                         />
                       </View>
@@ -1371,12 +1456,16 @@ export default function HistoryListScreen() {
                         style={[
                           styles.actionTileLabel1xBet,
                           {
-                            color: isDark ? '#5B9BE0' : '#4381C5',
+                            color: isOneXBetDark
+                              ? '#D4E1EE'
+                              : isDark
+                                ? '#5B9BE0'
+                                : '#4381C5',
                             fontWeight: isSaleActive ? '600' : '500',
                           },
                         ]}
                       >
-                        Vente
+                        {t('history.sale')}
                       </Text>
                     </TouchableOpacity>
 
@@ -1385,14 +1474,17 @@ export default function HistoryListScreen() {
                       style={[
                         styles.actionTile1xBet,
                         {
-                          backgroundColor:
-                            filterType !== 'all'
+                          backgroundColor: isOneXBetDark
+                            ? filterType !== 'all'
+                              ? '#2A4462'
+                              : '#223244'
+                            : filterType !== 'all'
                               ? isDark
                                 ? 'rgba(67, 129, 197, 0.28)'
                                 : '#D3E9F9'
                               : isDark
-                              ? '#1E2838'
-                              : '#E8EBF2',
+                                ? '#1E2838'
+                                : '#EEF2F7',
                         },
                       ]}
                       activeOpacity={0.82}
@@ -1400,8 +1492,8 @@ export default function HistoryListScreen() {
                     >
                       <View style={styles.actionTileIconWrap}>
                         <OneXBetFilterFunnelIcon
-                          size={23}
-                          color={isDark ? '#5B9BE0' : '#4381C5'}
+                          size={21}
+                          color={isOneXBetDark ? '#4E8ED1' : isDark ? '#5B9BE0' : '#4381C5'}
                         />
                         {filterType !== 'all' && (
                           <View style={styles.tileFilterActiveDot} />
@@ -1411,12 +1503,16 @@ export default function HistoryListScreen() {
                         style={[
                           styles.actionTileLabel1xBet,
                           {
-                            color: isDark ? '#5B9BE0' : '#4381C5',
+                            color: isOneXBetDark
+                              ? '#D4E1EE'
+                              : isDark
+                                ? '#5B9BE0'
+                                : '#4381C5',
                             fontWeight: filterType !== 'all' ? '600' : '500',
                           },
                         ]}
                       >
-                        Filtres
+                        {t('history.filters')}
                       </Text>
                     </TouchableOpacity>
                   </View>
@@ -1440,7 +1536,7 @@ export default function HistoryListScreen() {
                         { color: isDark ? currentTheme.textSecondary : '#5C748B' },
                       ]}
                     >
-                      Statistics for the period
+                      {t('history.periodStatsTitle')}
                     </Text>
                     <Text
                       style={[
@@ -1474,7 +1570,7 @@ export default function HistoryListScreen() {
                       { color: currentTheme.textSecondary },
                     ]}
                   >
-                    Compte principal
+                    {t('history.mainAccount')}
                   </Text>
 
                   {/* Ligne 2 : Montant en grand gras + bouton + Déposer vert */}
@@ -1523,7 +1619,7 @@ export default function HistoryListScreen() {
                           { color: currentTheme.depositButton?.text || '#FFFFFF' },
                         ]}
                       >
-                        Déposer
+                        {t('history.deposit')}
                       </Text>
                     </TouchableOpacity>
                   </View>
@@ -1598,7 +1694,7 @@ export default function HistoryListScreen() {
                           },
                         ]}
                       >
-                        Vente
+                        {t('history.sale')}
                       </Text>
                     </TouchableOpacity>
                   </View>
@@ -1624,7 +1720,7 @@ export default function HistoryListScreen() {
                         { color: currentTheme.textSecondary },
                       ]}
                     >
-                      Statistics for the period
+                      {t('history.periodStatsTitle')}
                     </Text>
                     <Text
                       style={[
@@ -1700,7 +1796,11 @@ export default function HistoryListScreen() {
           styles.flatList,
           { backgroundColor: currentTheme.background },
         ]}
-        contentContainerStyle={[styles.flatListContent, contentContainerStyle]}
+        contentContainerStyle={[
+          styles.flatListContent,
+          contentContainerStyle,
+          { paddingBottom: bottomTabBarHeight + 40 },
+        ]}
         showsVerticalScrollIndicator={false}
       />
 
@@ -1891,89 +1991,17 @@ export default function HistoryListScreen() {
       )}
 
       {/* ================================================================== */}
-      {/* MODAL : DÉPÔT RAPIDE                                               */}
+      {/* MODAL : MODIFIER LE SOLDE (AJOUTER / RÉDUIRE / FIXER)              */}
       {/* ================================================================== */}
-      {isDepositModalVisible && (
-      <Modal
+      <BalanceEditorModal
         visible={isDepositModalVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setIsDepositModalVisible(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <TouchableOpacity
-            style={StyleSheet.absoluteFill}
-            activeOpacity={1}
-            onPress={() => setIsDepositModalVisible(false)}
-          />
-          <View
-            style={[
-              styles.modalSheetContainer,
-              modalSheetStyle,
-              { backgroundColor: currentTheme.cardBackground || '#FFFFFF', zIndex: 2 },
-            ]}
-          >
-            <Text style={[styles.modalTitle, { color: currentTheme.textPrimary }]}>
-              Effectuer un dépôt
-            </Text>
-            <Text style={{ fontSize: 13, color: currentTheme.textSecondary, marginBottom: 10 }}>
-              Montant du dépôt (₣)
-            </Text>
-            <TextInput
-              style={[
-                styles.depositInput,
-                {
-                  backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#F0F3F8',
-                  color: currentTheme.textPrimary,
-                  borderColor: currentTheme.border,
-                },
-              ]}
-              value={depositInputAmount}
-              onChangeText={setDepositInputAmount}
-              keyboardType="numeric"
-              inputMode="numeric"
-              placeholder="Ex: 50 000"
-              placeholderTextColor={currentTheme.textSecondary}
-            />
-            <View style={styles.quickDepositChipsRow}>
-              {['10000', '50000', '100000', '500000'].map((val) => (
-                <TouchableOpacity
-                  key={val}
-                  style={[
-                    styles.quickDepositChip,
-                    {
-                      backgroundColor: currentTheme.colors?.filterChipBg || (isDark ? 'rgba(255,255,255,0.08)' : '#E9F0FA'),
-                      borderColor: currentTheme.border || 'transparent',
-                    },
-                  ]}
-                  onPress={() => setDepositInputAmount(val)}
-                >
-                  <Text style={[styles.quickDepositChipText, { color: currentTheme.primary }]}>
-                    +{Number(val).toLocaleString('fr-FR')} ₣
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-            <TouchableOpacity
-              style={[
-                styles.confirmDepositBtn,
-                { backgroundColor: currentTheme.depositButton?.bg || '#2E7D32' },
-              ]}
-              onPress={handleConfirmDeposit}
-            >
-              <Text
-                style={[
-                  styles.confirmDepositBtnText,
-                  { color: currentTheme.depositButton?.text || '#FFFFFF' },
-                ]}
-              >
-                Confirmer le dépôt
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
-      )}
+        currentBalance={balanceValue}
+        initialMode="add"
+        onClose={() => setIsDepositModalVisible(false)}
+        onAdd={(val) => deposit(val)}
+        onSubtract={(val) => withdraw(val)}
+        onSetBalance={(val) => setBalance(val)}
+      />
 
       {/* ================================================================== */}
       {/* MODAL : OPTIONS DU COUPON (VALIDATION / ÉDITION)                   */}
@@ -2032,7 +2060,7 @@ export default function HistoryListScreen() {
                   { color: currentTheme.status?.paye || '#4EBA6F', fontWeight: '600' },
                 ]}
               >
-                Valider le coupon (Saisir les scores des 2 mi-temps)
+                Modifier pronostics, scores & validation
               </Text>
               <Ionicons
                 name="checkmark-circle-outline"
@@ -2132,10 +2160,14 @@ export default function HistoryListScreen() {
       </Modal>
       )}
 
-      {/* Modale de saisie des scores des 2 mi-temps avant validation */}
+      {/* Modale de modification des pronostics, cotes et scores des 2 mi-temps (même si terminé) */}
       <ScoreEditorModal
         visible={isScoreEditorVisible}
-        coupon={selectedCouponForOptions}
+        coupon={
+          selectedCouponForOptions
+            ? coupons.find((c) => c.id === selectedCouponForOptions.id) || selectedCouponForOptions
+            : null
+        }
         onClose={() => setIsScoreEditorVisible(false)}
       />
     </View>
@@ -2183,8 +2215,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   headerTitleText: {
-    fontSize: 16.5,
-    fontWeight: '600',
+    fontSize: 16,
+    fontWeight: '500',
     color: '#557089',
   },
   miniHeaderBalanceText: {
@@ -2233,13 +2265,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   headerTitleText1xBet: {
-    fontSize: 16.5,
-    fontWeight: '600',
+    fontSize: 16,
+    fontWeight: '500',
     color: '#5C748B',
     letterSpacing: -0.2,
   },
   miniHeaderBalanceText1xBet: {
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '500',
     color: '#5C748B',
     marginTop: 1,
@@ -2247,26 +2279,26 @@ const styles = StyleSheet.create({
   collapsibleBalanceBlock1xBet: {
     backgroundColor: '#FDFDFD',
     paddingHorizontal: 12,
-    paddingTop: 4,
-    paddingBottom: 14,
+    paddingTop: 2,
+    paddingBottom: 10,
     marginHorizontal: -10,
     marginTop: -8,
   },
   accountLabel1xBet: {
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '400',
     color: '#5C748B',
     textAlign: 'center',
-    marginBottom: 2,
+    marginBottom: 1,
   },
   balanceCenterRow1xBet: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 14,
+    marginBottom: 10,
   },
   bigBalanceText1xBet: {
-    fontSize: 25,
+    fontSize: 22.5,
     fontWeight: '700',
     color: '#082C4C',
     letterSpacing: -0.4,
@@ -2279,15 +2311,15 @@ const styles = StyleSheet.create({
   },
   actionTile1xBet: {
     flex: 1,
-    height: 70,
-    borderRadius: 14,
+    height: 58,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 6,
   },
   actionTileIconWrap: {
     position: 'relative',
-    height: 28,
+    height: 24,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -2303,29 +2335,29 @@ const styles = StyleSheet.create({
     borderColor: '#FFFFFF',
   },
   actionTileLabel1xBet: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '500',
-    marginTop: 5,
+    marginTop: 4,
   },
   statsPeriodCard1xBet: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    marginTop: 10,
+    borderRadius: 13,
+    marginTop: 8,
     marginBottom: 0,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
+    paddingHorizontal: 13,
+    paddingVertical: 9,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
   statsPeriodSubtitle1xBet: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '400',
     color: '#5C748B',
-    marginBottom: 3,
+    marginBottom: 2,
   },
   statsPeriodNumbers1xBet: {
-    fontSize: 14.5,
+    fontSize: 13.5,
     fontWeight: '600',
     color: '#082C4C',
   },
@@ -2369,23 +2401,23 @@ const styles = StyleSheet.create({
   collapsibleBalanceBlock: {
     backgroundColor: '#FFFFFF',
     paddingHorizontal: 14,
-    paddingTop: 10,
-    paddingBottom: 14,
+    paddingTop: 6,
+    paddingBottom: 10,
     marginHorizontal: -10,
     marginTop: -8,
-    borderBottomLeftRadius: 16,
-    borderBottomRightRadius: 16,
+    borderBottomLeftRadius: 14,
+    borderBottomRightRadius: 14,
   },
   accountLabelText: {
-    fontSize: 13,
+    fontSize: 12.5,
     color: '#6E849B',
-    marginBottom: 2,
+    marginBottom: 1,
   },
   balanceAndDepositRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 12,
+    marginBottom: 10,
   },
   balanceValueRow: {
     flexDirection: 'row',
@@ -2393,7 +2425,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   bigBalanceText: {
-    fontSize: 23,
+    fontSize: 21.5,
     fontWeight: '700',
     color: '#0D253F',
     letterSpacing: -0.3,
@@ -2438,10 +2470,10 @@ const styles = StyleSheet.create({
   statsPeriodCard: {
     backgroundColor: '#FFFFFF',
     borderRadius: 12,
-    marginTop: 10,
+    marginTop: 8,
     marginBottom: 2,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
+    paddingHorizontal: 13,
+    paddingVertical: 9,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -2450,28 +2482,28 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   statsPeriodSubtitle: {
-    fontSize: 12.5,
+    fontSize: 12,
     color: '#6E849B',
     marginBottom: 2,
   },
   statsPeriodNumbers: {
     fontSize: 13.5,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#0D253F',
   },
 
   // 4. HistoryCard (BetHistoriqueCard - Spécifications Pixel-Perfect)
   cardContainer: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    marginBottom: 8,
+    borderRadius: 13,
+    marginBottom: 7,
     overflow: 'hidden',
   },
   cardTopSection: {
     backgroundColor: '#FFFFFF',
-    paddingHorizontal: 14,
-    paddingTop: 11,
-    paddingBottom: 10,
+    paddingHorizontal: 12,
+    paddingTop: 9,
+    paddingBottom: 8,
   },
   cardHeaderRow: {
     flexDirection: 'row',
@@ -2479,7 +2511,7 @@ const styles = StyleSheet.create({
   },
   avatarWrap: {
     position: 'relative',
-    marginRight: 10,
+    marginRight: 9,
   },
   avatarBaseCircle: {
     backgroundColor: '#EEF1F5',
@@ -2523,10 +2555,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   cardDateNumText: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '400',
     color: '#6E8299',
-    marginBottom: 3,
+    marginBottom: 2,
   },
   cardTypeRow: {
     flexDirection: 'row',
@@ -2534,73 +2566,75 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
   },
   cardTypeText: {
-    fontSize: 16,
+    fontSize: 14,
     fontWeight: '600',
     color: '#0F2742',
-    marginRight: 6,
+    marginRight: 5,
   },
   combineLayersGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginRight: 6,
+    marginRight: 5,
   },
   combineLayersIcon: {
-    width: 14.5,
-    height: 14.5,
-    marginRight: 4,
+    width: 13.5,
+    height: 13.5,
+    marginRight: 3,
     tintColor: '#607D99',
   },
   combineLayersCount: {
-    fontSize: 16,
+    fontSize: 14,
     fontWeight: '700',
     color: '#0F2742',
   },
   serieABadge: {
-    backgroundColor: '#596EF6',
+    backgroundColor: '#566BF6',
     borderRadius: 6,
     paddingHorizontal: 7.5,
     paddingVertical: 2.5,
-    marginLeft: 2,
+    marginLeft: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   serieABadgeText: {
     color: '#FFFFFF',
     fontSize: 10.5,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   liveHistoryBadge1xBet: {
-    backgroundColor: '#E51B2E',
+    backgroundColor: '#F7413A',
     borderRadius: 6,
-    paddingHorizontal: 7,
+    paddingHorizontal: 7.5,
     paddingVertical: 2.5,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    marginLeft: 2,
+    marginLeft: 4,
   },
   liveHistoryText1xBet: {
     color: '#FFFFFF',
     fontSize: 10.5,
-    fontWeight: '800',
-    letterSpacing: 0.2,
+    fontWeight: '600',
   },
   liveHistoryBadge: {
-    backgroundColor: '#D94343',
+    backgroundColor: '#F7413A',
     borderRadius: 6,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
+    paddingHorizontal: 7.5,
+    paddingVertical: 2.5,
     flexDirection: 'row',
     alignItems: 'center',
-    marginLeft: 6,
+    marginLeft: 4,
   },
   liveHistoryDot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
+    width: 3.5,
+    height: 3.5,
+    borderRadius: 1.75,
     backgroundColor: '#FFFFFF',
-    marginRight: 4,
+    marginRight: 4.5,
   },
   liveHistoryText: {
     color: '#FFFFFF',
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: '600',
   },
   cardRightActions: {
@@ -2633,10 +2667,10 @@ const styles = StyleSheet.create({
 
   cardBody: {
     backgroundColor: '#FFFFFF',
-    paddingHorizontal: 14,
-    paddingTop: 7,
-    paddingBottom: 8,
-    gap: 2,
+    paddingHorizontal: 12,
+    paddingTop: 6,
+    paddingBottom: 7,
+    gap: 1.5,
   },
   cardDataRow: {
     flexDirection: 'row',
@@ -2645,19 +2679,24 @@ const styles = StyleSheet.create({
     marginVertical: 0,
   },
   cardDataLabel: {
-    fontSize: 14,
+    fontSize: 12.5,
     fontWeight: '400',
     color: '#63788E',
+    marginRight: 8,
   },
   cardDataValueBold: {
-    fontSize: 15,
+    fontSize: 13.5,
     fontWeight: '500',
     color: '#0F2742',
+    flexShrink: 1,
+    textAlign: 'right',
   },
   cardStatusValueText: {
-    fontSize: 15,
+    fontSize: 13.5,
     fontWeight: '600',
     color: '#4A83C4',
+    flexShrink: 1,
+    textAlign: 'right',
   },
 
   // Nouvelles classes Pixel-Perfect

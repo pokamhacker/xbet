@@ -22,10 +22,12 @@ import {
   createAppRefreshControl,
   useAppRefresh,
 } from '../components/common/AppRefreshControl';
+import { useTranslation } from '../store/languageStore';
 
 export default function FavoritesScreen({ navigation }: any) {
   const { currentTheme } = useThemeStore();
-  const { contentContainerStyle, font, moderateScale, insets } = useResponsive();
+  const { t } = useTranslation();
+  const { contentContainerStyle, font, moderateScale, insets, bottomTabBarHeight } = useResponsive();
   const { refreshing, onRefresh } = useAppRefresh();
   const headerBg = getHeaderBgColor(currentTheme);
   const screenBg = getScreenBgColor(currentTheme);
@@ -56,12 +58,14 @@ export default function FavoritesScreen({ navigation }: any) {
           activeOpacity={0.8}
         >
           <BrandLogo size={18} variant="compact" />
-          <Text style={[styles.headerTitle, { color: currentTheme.textPrimary, fontSize: font(17) }]}>Favoris</Text>
+          <Text style={[styles.headerTitle, { color: currentTheme.textPrimary, fontSize: font(17) }]}>
+            {t('favorites.title')}
+          </Text>
         </TouchableOpacity>
       </View>
 
       <ScrollView
-        contentContainerStyle={[styles.content, contentContainerStyle, { paddingBottom: 100 + (insets.bottom > 0 ? insets.bottom : (Platform.OS === 'android' ? 12 : 0)) }]}
+        contentContainerStyle={[styles.content, contentContainerStyle, { paddingBottom: bottomTabBarHeight + 36 }]}
         refreshControl={createAppRefreshControl({
           refreshing,
           onRefresh,
@@ -73,9 +77,11 @@ export default function FavoritesScreen({ navigation }: any) {
           <View style={[styles.iconCircle, { backgroundColor: currentTheme.primarySoft, width: moderateScale(72), height: moderateScale(72), borderRadius: moderateScale(36) }]}>
             <Ionicons name="star-outline" size={moderateScale(44)} color={currentTheme.primary} />
           </View>
-          <Text style={[styles.emptyTitle, { color: currentTheme.textPrimary, fontSize: font(16) }]}>Aucun favori enregistré</Text>
+          <Text style={[styles.emptyTitle, { color: currentTheme.textPrimary, fontSize: font(16) }]}>
+            {t('favorites.emptyTitle')}
+          </Text>
           <Text style={[styles.emptySub, { color: currentTheme.textSecondary, fontSize: font(12) }]}>
-            Épingle tes championnats, matchs ou sélections préférés pour y accéder rapidement ici.
+            {t('favorites.emptySubtitle')}
           </Text>
 
           <TouchableOpacity

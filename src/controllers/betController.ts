@@ -60,6 +60,18 @@ export async function createBet(req: Request, res: Response): Promise<void> {
       status,
       items,
       created_at,
+      startDate,
+      start_date,
+      matchTime,
+      match_time,
+      matchDate,
+      match_date,
+      gameCategory,
+      game_category,
+      drawNumber,
+      draw_number,
+      roundCode,
+      round_code,
     } = req.body;
 
     const targetUserId =
@@ -76,10 +88,12 @@ export async function createBet(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    if (!stake || !odds) {
+    const parsedStake = Number(stake);
+    const parsedOdds = Number(odds);
+    if (!Number.isFinite(parsedStake) || parsedStake < 0 || !Number.isFinite(parsedOdds) || parsedOdds <= 0) {
       res.status(400).json({
         success: false,
-        error: 'La mise (stake) et la cote totale (odds) sont obligatoires.',
+        error: 'La mise (stake ≥ 0) et la cote totale (odds > 0) sont obligatoires.',
       });
       return;
     }
@@ -89,11 +103,17 @@ export async function createBet(req: Request, res: Response): Promise<void> {
       user_id: targetUserId,
       ticket_number: ticketNumber || ticket_number,
       type: type || 'Combiné',
-      odds: Number(odds),
-      stake: Number(stake),
-      potential_gains: Number(potentialGains || potential_gains || Math.round(Number(stake) * Number(odds))),
-      actual_gains: Number(actualGains || actual_gains || 0),
+      odds: parsedOdds,
+      stake: parsedStake,
+      potential_gains: Number(potentialGains ?? potential_gains ?? Math.round(parsedStake * parsedOdds)),
+      actual_gains: Number(actualGains ?? actual_gains ?? 0),
       status: status || 'Accepté',
+      start_date: start_date ?? startDate ?? null,
+      match_time: match_time ?? matchTime ?? null,
+      match_date: match_date ?? matchDate ?? null,
+      game_category: game_category ?? gameCategory ?? null,
+      draw_number: draw_number ?? drawNumber ?? null,
+      round_code: round_code ?? roundCode ?? null,
       created_at: created_at || new Date(),
       items: items || [],
     });
@@ -188,21 +208,76 @@ export async function updateBetStatus(req: Request, res: Response): Promise<void
 }
 
 /**
- * 5. Mettre à jour le score et le statut d'un match (bet_item)
+ * 5. Mettre à jour le score, le pronostic, la cote et le statut d'un match (bet_item)
  * Route : PUT /api/bets/:id/items/:itemId
  */
 export async function updateBetItemScore(req: Request, res: Response): Promise<void> {
   try {
     const id = String(req.params.id);
     const itemId = String(req.params.itemId);
-    const { finalScore, final_score, itemStatus, item_status, betStatus, bet_status } = req.body;
+    const {
+      finalScore,
+      final_score,
+      itemStatus,
+      item_status,
+      betStatus,
+      bet_status,
+      prediction,
+      odds,
+      odd,
+      betOdds,
+      bet_odds,
+      potentialGains,
+      potential_gains,
+      actualGains,
+      actual_gains,
+      itemIndex,
+      item_index,
+      homeTeam,
+      home_team,
+      awayTeam,
+      away_team,
+    } = req.body;
+
+    const parsedItemOdds =
+      odds !== undefined ? Number(odds) : odd !== undefined ? Number(odd) : undefined;
+    const parsedBetOdds =
+      betOdds !== undefined ? Number(betOdds) : bet_odds !== undefined ? Number(bet_odds) : undefined;
+    const parsedPotential =
+      potentialGains !== undefined
+        ? Number(potentialGains)
+        : potential_gains !== undefined
+          ? Number(potential_gains)
+          : undefined;
+    const parsedActual =
+      actualGains !== undefined
+        ? Number(actualGains)
+        : actual_gains !== undefined
+          ? Number(actual_gains)
+          : undefined;
+    const parsedItemIndex =
+      itemIndex !== undefined
+        ? Number(itemIndex)
+        : item_index !== undefined
+          ? Number(item_index)
+          : undefined;
 
     const updated = await betDatabaseService.updateBetItemScore(
       id,
       itemId,
       finalScore || final_score || '0-0',
       itemStatus || item_status || 'Gain',
-      betStatus || bet_status
+      betStatus || bet_status,
+      {
+        prediction: typeof prediction === 'string' ? prediction : undefined,
+        odds: parsedItemOdds,
+        betOdds: parsedBetOdds,
+        potentialGains: parsedPotential,
+        actualGains: parsedActual,
+        itemIndex: Number.isInteger(parsedItemIndex) ? parsedItemIndex : undefined,
+        homeTeam: typeof (homeTeam ?? home_team) === 'string' ? String(homeTeam ?? home_team) : undefined,
+        awayTeam: typeof (awayTeam ?? away_team) === 'string' ? String(awayTeam ?? away_team) : undefined,
+      }
     );
 
     if (!updated) {
@@ -215,14 +290,14 @@ export async function updateBetItemScore(req: Request, res: Response): Promise<v
 
     res.status(200).json({
       success: true,
-      message: 'Score du match mis à jour avec succès.',
+      message: 'Événement du coupon mis à jour avec succès.',
       bet: updated,
     });
   } catch (error) {
-    console.error('[BetController] Erreur update score match :', error);
+    console.error('[BetController] Erreur update match :', error);
     res.status(500).json({
       success: false,
-      error: 'Erreur lors de la saisie du score du match.',
+      error: 'Erreur lors de la mise à jour de l\'événement.',
     });
   }
 }

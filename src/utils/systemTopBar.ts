@@ -232,6 +232,11 @@ export function isIOS26OrLaterWeb(): boolean {
     cachedIsIOS26Web = true;
     return true;
   }
+  const osMatch = ua.match(/OS\s+(\d+)[_\.]/i);
+  if (osMatch && parseInt(osMatch[1], 10) >= 26) {
+    cachedIsIOS26Web = true;
+    return true;
+  }
   cachedIsIOS26Web = false;
   return false;
 }
@@ -242,7 +247,8 @@ export function isIOS26OrLaterWeb(): boolean {
  * de la queue du flou progressif système Liquid Glass (~26-28pt sous safe-area-inset-top).
  * La zone au-dessus étant remplie par le `headerBg` uni, le flou devient totalement invisible.
  */
-const IOS26_PROGRESSIVE_BLUR_CLEARANCE_PT = 28;
+const IOS26_PROGRESSIVE_BLUR_CLEARANCE_PT = 22;
+const MAX_WEB_HARDWARE_TOP_INSET_PT = 68;
 
 export function getIOS26TopBlurClearance(rawInsetsTop?: number): number {
   if (Platform.OS !== 'web') return 0;
@@ -356,7 +362,11 @@ export function syncIOSStandaloneViewportHeight(): boolean {
  */
 export function getTopSafeInset(insetsTop?: number): number {
   if (typeof insetsTop === 'number' && insetsTop > 0) {
-    return Math.ceil(insetsTop) + getIOS26TopBlurClearance(insetsTop);
+    const safeTop =
+      Platform.OS === 'web'
+        ? Math.min(Math.ceil(insetsTop), MAX_WEB_HARDWARE_TOP_INSET_PT)
+        : Math.ceil(insetsTop);
+    return safeTop + getIOS26TopBlurClearance(safeTop);
   }
   if (Platform.OS === 'android') {
     return Math.ceil(StatusBar.currentHeight || 0);
@@ -365,12 +375,30 @@ export function getTopSafeInset(insetsTop?: number): number {
 }
 
 /**
+ * Calcule le padding bottom sécurisé unifié pour TOUS les modèles d'iPhone & Android :
+ * - iPhone Face ID (X / 11 / 12 / 13 / 14 / 15 / 16 / Pro / Pro Max) : utilise insets.bottom réel (~34pt portrait, ~21pt paysage)
+ * - iPhone à bouton Home (SE 1/2/3, iPhone 8) : insets.bottom === 0 -> 0pt (pas de bande vide inutile de 20pt)
+ * - Android : conserve au moins 12pt pour la barre de gestes/navigation
+ */
+export function getBottomSafeInset(insetsBottom?: number): number {
+  const raw = typeof insetsBottom === 'number' && insetsBottom > 0 ? Math.ceil(insetsBottom) : 0;
+  if (Platform.OS === 'android') {
+    return Math.max(raw, 12);
+  }
+  return raw;
+}
+
+/**
  * Calcule le padding top des bannières de match avec ImageBackground
  * (FifaLiveMatch, MatchMarkets, MatchStatistics).
  */
 export function getHeaderMatchSafePad(insetsTop?: number): number {
   if (typeof insetsTop === 'number' && insetsTop > 0) {
-    return Math.ceil(insetsTop) + getIOS26TopBlurClearance(insetsTop);
+    const safeTop =
+      Platform.OS === 'web'
+        ? Math.min(Math.ceil(insetsTop), MAX_WEB_HARDWARE_TOP_INSET_PT)
+        : Math.ceil(insetsTop);
+    return safeTop + getIOS26TopBlurClearance(safeTop);
   }
   if (Platform.OS === 'android') {
     return Math.ceil(StatusBar.currentHeight || 28);
@@ -462,6 +490,53 @@ export function useSyncTopSafeAreaColor(
       clearTopBar(ownerId);
     };
   }, [ownerId, clearTopBar]);
+}
+
+/**
+ * Calcule la couleur opaque exacte résultant de la superposition d'un voile sombre modal
+ * `rgba(0, 0, 0, alpha)` sur une couleur d'en-tête hexadécimale (ex. `#FFFFFF` + 0.44 -> `#8F8F8F`).
+ * Permet d'éliminer totalement le brouillard blanc en haut des modales sur iOS 26.
+ */
+export function blendHexWithBackdrop(
+  baseHex: string = '#FFFFFF',
+  backdropAlpha: number = 0.44
+): string {
+  const cleaned = String(baseHex || '#FFFFFF').trim().replace(/^#/, '');
+  const full =
+    cleaned.length === 3
+      ? cleaned
+          .split('')
+          .map((c) => c + c)
+          .join('')
+      : cleaned.length === 6
+        ? cleaned
+        : 'FFFFFF';
+  const r = parseInt(full.slice(0, 2), 16);
+  const g = parseInt(full.slice(2, 4), 16);
+  const b = parseInt(full.slice(4, 6), 16);
+  if ([r, g, b].some((v) => Number.isNaN(v))) {
+    return '#8F8F8F';
+  }
+  const factor = Math.max(0, Math.min(1, 1 - backdropAlpha));
+  const toHex = (n: number) =>
+    Math.max(0, Math.min(255, Math.round(n * factor)))
+      .toString(16)
+      .padStart(2, '0');
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+}
+
+/**
+ * Synchronise la barre système iOS (`theme-color`, `html`, `body`, `#ios-top-pocket-suppressor`)
+ * avec la couleur exacte du voile sombre d'une modale ouverte, supprimant tout halo blanc flouté
+ * en haut de l'écran pendant l'affichage des modales (Enregistrer, Charger, Choisir une action, etc.).
+ */
+export function useSyncModalTopSafeArea(
+  visible: boolean,
+  baseHeaderColor?: string | null,
+  backdropAlpha: number = 0.44
+): void {
+  const dimmedColor = blendHexWithBackdrop(baseHeaderColor || '#FFFFFF', backdropAlpha);
+  useSyncTopSafeAreaColor(dimmedColor, true, visible);
 }
 
 /**

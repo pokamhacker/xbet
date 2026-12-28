@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
+  TextInput,
   StyleSheet,
   Modal,
   TouchableOpacity,
@@ -12,14 +13,25 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { BetSlip, BetStatus, MatchEvent } from '../types/bet';
 import { Colors } from '../theme/theme';
+import { getHeaderBgColor } from '../theme/themes';
 import { useBetStore } from '../store/useBetStore';
 import { useThemeStore } from '../stores/themeStore';
 import { useResponsive } from '../utils/responsive';
-import { getTopSafeInset } from '../utils/systemTopBar';
+import { getTopSafeInset, useSyncModalTopSafeArea } from '../utils/systemTopBar';
 import {
   adaptEventResultToPrediction,
   ensureTwoHalvesScoreFormat,
 } from '../utils/scoreAdapter';
+import { formatCleanOdds } from '../utils/oddsFormatter';
+import { estimateFifaExactScoreOdd } from '../utils/fifaCombineGenerator';
+import {
+  isYahtzeeEvent,
+  ALL_YAHTZEE_OPTIONS,
+} from '../utils/yahtzeeEngine';
+import {
+  isIndianPokerEvent,
+  ALL_INDIAN_POKER_OPTIONS,
+} from '../utils/indianPokerEngine';
 import { HalfDigitInput } from './common/HalfDigitInput';
 import { ScoreNumericKeypad } from './common/ScoreNumericKeypad';
 
@@ -45,6 +57,53 @@ interface EventHalfScoreState {
   ht2Home: string;
   ht2Away: string;
   status: BetStatus;
+  prediction: string;
+  odd: string;
+}
+
+function parseEditableOdd(raw: string, fallback?: number): number | undefined {
+  const normalized = String(raw || '')
+    .replace(',', '.')
+    .replace(/[^0-9.]/g, '');
+  const parsed = parseFloat(normalized);
+  if (Number.isFinite(parsed) && parsed >= 1.01) {
+    return Math.round(parsed * 1000) / 1000;
+  }
+  return typeof fallback === 'number' && Number.isFinite(fallback) && fallback >= 1.01
+    ? fallback
+    : undefined;
+}
+
+function isFifaLikeEvent(e: MatchEvent): boolean {
+  const s = String(e.sport || '').toLowerCase();
+  const l = String(e.league || '').toLowerCase();
+  return (
+    Boolean((e as any).isFifa) ||
+    s.includes('fifa') ||
+    s.includes('fc 2') ||
+    l.includes('fifa') ||
+    l.includes('fc 2') ||
+    l.includes('rush') ||
+    l.includes('volta')
+  );
+}
+
+function isPokerEventCheck(e: MatchEvent): boolean {
+  if (isIndianPokerEvent(e) || isYahtzeeEvent(e)) return false;
+  const s = String(e.sport || '').toUpperCase();
+  const l = String(e.league || '').toUpperCase();
+  return e.gameCategory === 'poker' || s.includes('POKER') || l.includes('POKER');
+}
+
+function isNonHalfScoreGame(e: MatchEvent): boolean {
+  return isIndianPokerEvent(e) || isYahtzeeEvent(e) || isPokerEventCheck(e);
+}
+
+function isBonusOnlyEvent(e: MatchEvent): boolean {
+  const s = String(e.sport || '').toUpperCase();
+  const l = String(e.league || '').toUpperCase();
+  const h = typeof e.homeTeam === 'string' ? e.homeTeam : e.homeTeam?.name || '';
+  return s === 'BONUS' || l === 'BONUS' || h.toUpperCase() === 'BONUS';
 }
 
 function resolveInitialEventStatus(e: MatchEvent): BetStatus {
@@ -82,6 +141,8 @@ function buildInitialEventStates(
       ht2Home: String(complete.ht2Home),
       ht2Away: String(complete.ht2Away),
       status: initialStatus,
+      prediction: String(e.prediction || '1X2. V1'),
+      odd: formatCleanOdds(Number(e.odd) || 1.5),
     };
   });
 
@@ -97,6 +158,11 @@ export const ScoreEditorModal: React.FC<ScoreEditorModalProps> = ({
   const { currentTheme } = useThemeStore();
   const { updateEventScore, validateCouponWithResult } = useBetStore();
   const { isTablet, isDesktop, font, moderateScale, insets, modalSheetStyle } = useResponsive();
+  useSyncModalTopSafeArea(
+    Boolean(visible && coupon),
+    getHeaderBgColor(currentTheme),
+    currentTheme?.isDark ? 0.56 : 0.44
+  );
 
   const [eventStates, setEventStates] = useState<{
     [id: string]: EventHalfScoreState;
@@ -126,10 +192,19 @@ export const ScoreEditorModal: React.FC<ScoreEditorModalProps> = ({
         setShowAllEvents(!targetEventId);
 
         if (targetEventId) {
-          setActiveField({ eventId: targetEventId, field: 'ht1Home' });
-          replaceNextRef.current = true;
+          const targetObj = coupon.events.find(
+            (ev, i) => (ev.id || `ev-${i}`) === targetEventId || ev.id === targetEventId
+          );
+          if (targetObj && !isNonHalfScoreGame(targetObj)) {
+            setActiveField({ eventId: targetEventId, field: 'ht1Home' });
+            replaceNextRef.current = true;
+          } else {
+            setActiveField(null);
+          }
         } else {
-          const firstNonSpecial = coupon.events.findIndex((ev) => !isBonusOrPokerEvent(ev));
+          const firstNonSpecial = coupon.events.findIndex(
+            (ev) => !isBonusOnlyEvent(ev) && !isNonHalfScoreGame(ev)
+          );
           if (firstNonSpecial >= 0) {
             const firstEv = coupon.events[firstNonSpecial];
             const firstKey = firstEv.id || `ev-${firstNonSpecial}`;
@@ -150,19 +225,7 @@ export const ScoreEditorModal: React.FC<ScoreEditorModalProps> = ({
 
   if (!visible || !coupon) return null;
 
-  const isBonusOrPokerEvent = (e: MatchEvent): boolean => {
-    const s = String(e.sport || '').toUpperCase();
-    const l = String(e.league || '').toUpperCase();
-    const h = typeof e.homeTeam === 'string' ? e.homeTeam : e.homeTeam?.name || '';
-    return (
-      s === 'BONUS' ||
-      l === 'BONUS' ||
-      h.toUpperCase() === 'BONUS' ||
-      e.gameCategory === 'poker' ||
-      s.includes('POKER') ||
-      l.includes('POKER')
-    );
-  };
+  const isBonusOrPokerEvent = (e: MatchEvent): boolean => isBonusOnlyEvent(e);
 
   const computeFormattedFromHalves = (st: EventHalfScoreState) => {
     const h1 = Math.max(0, parseInt(st.ht1Home, 10) || 0);
@@ -183,6 +246,79 @@ export const ScoreEditorModal: React.FC<ScoreEditorModalProps> = ({
     };
   };
 
+  const handlePredictionChange = (eventId: string, text: string) => {
+    setEventStates((prev) => {
+      const current = prev[eventId] || {
+        ht1Home: '1',
+        ht1Away: '0',
+        ht2Home: '1',
+        ht2Away: '0',
+        status: 'Gain' as BetStatus,
+        prediction: text,
+        odd: '1.5',
+      };
+      return {
+        ...prev,
+        [eventId]: {
+          ...current,
+          prediction: text,
+        },
+      };
+    });
+  };
+
+  const handleOddChange = (eventId: string, text: string) => {
+    const clean = text.replace(',', '.').replace(/[^0-9.]/g, '');
+    // Autoriser un seul point décimal
+    const parts = clean.split('.');
+    const sanitized = parts.length > 2 ? `${parts[0]}.${parts.slice(1).join('')}` : clean;
+    setEventStates((prev) => {
+      const current = prev[eventId] || {
+        ht1Home: '1',
+        ht1Away: '0',
+        ht2Home: '1',
+        ht2Away: '0',
+        status: 'Gain' as BetStatus,
+        prediction: '1X2. V1',
+        odd: sanitized,
+      };
+      return {
+        ...prev,
+        [eventId]: {
+          ...current,
+          odd: sanitized,
+        },
+      };
+    });
+  };
+
+  const handleSelectPredictionPreset = (
+    eventId: string,
+    presetPrediction: string,
+    suggestedOdd?: string
+  ) => {
+    setActiveField(null);
+    setEventStates((prev) => {
+      const current = prev[eventId] || {
+        ht1Home: '1',
+        ht1Away: '0',
+        ht2Home: '1',
+        ht2Away: '0',
+        status: 'Gain' as BetStatus,
+        prediction: presetPrediction,
+        odd: suggestedOdd || '1.5',
+      };
+      return {
+        ...prev,
+        [eventId]: {
+          ...current,
+          prediction: presetPrediction,
+          ...(suggestedOdd ? { odd: suggestedOdd } : {}),
+        },
+      };
+    });
+  };
+
   const handleHalfFieldChange = (
     eventId: string,
     field: HalfFieldKey,
@@ -197,6 +333,8 @@ export const ScoreEditorModal: React.FC<ScoreEditorModalProps> = ({
         ht2Home: '1',
         ht2Away: '0',
         status: 'Gain' as BetStatus,
+        prediction: '1X2. V1',
+        odd: '1.5',
       };
       return {
         ...prev,
@@ -223,6 +361,8 @@ export const ScoreEditorModal: React.FC<ScoreEditorModalProps> = ({
         ht2Home: '1',
         ht2Away: '0',
         status: 'Gain' as BetStatus,
+        prediction: '1X2. V1',
+        odd: '1.5',
       };
       const curVal = String(current[field] || '');
       const nextVal = replaceNextRef.current
@@ -250,6 +390,8 @@ export const ScoreEditorModal: React.FC<ScoreEditorModalProps> = ({
         ht2Home: '1',
         ht2Away: '0',
         status: 'Gain' as BetStatus,
+        prediction: '1X2. V1',
+        odd: '1.5',
       };
       const curVal = String(current[field] || '');
       const nextVal = curVal.length > 0 ? curVal.slice(0, -1) : '';
@@ -277,6 +419,8 @@ export const ScoreEditorModal: React.FC<ScoreEditorModalProps> = ({
         ht2Home: '1',
         ht2Away: '0',
         status: 'Gain' as BetStatus,
+        prediction: '1X2. V1',
+        odd: '1.5',
       };
       const curNum = parseInt(current[field], 10) || 0;
       const nextNum = Math.max(0, Math.min(99, curNum + delta));
@@ -301,12 +445,18 @@ export const ScoreEditorModal: React.FC<ScoreEditorModalProps> = ({
         ht2Home: '1',
         ht2Away: '0',
         status: newStatus,
+        prediction: String(targetEv?.prediction || '1X2. V1'),
+        odd: formatCleanOdds(Number(targetEv?.odd) || 1.5),
       };
-      if (targetEv && (newStatus === 'Gain' || newStatus === 'Perdu')) {
+      if (targetEv && !isPokerEventCheck(targetEv) && (newStatus === 'Gain' || newStatus === 'Perdu')) {
         const isWin = newStatus === 'Gain';
-        const adapted = adaptEventResultToPrediction(targetEv, isWin);
+        const effectiveEv: MatchEvent = {
+          ...targetEv,
+          prediction: cur.prediction?.trim() || targetEv.prediction,
+        };
+        const adapted = adaptEventResultToPrediction(effectiveEv, isWin);
         const complete = ensureTwoHalvesScoreFormat({
-          event: targetEv,
+          event: effectiveEv,
           rawScoreFinal: adapted.actualScore,
           rawScoreDetail: adapted.halftimeScore,
           isWin,
@@ -314,6 +464,7 @@ export const ScoreEditorModal: React.FC<ScoreEditorModalProps> = ({
         return {
           ...prev,
           [eventId]: {
+            ...cur,
             ht1Home: String(complete.ht1Home),
             ht1Away: String(complete.ht1Away),
             ht2Home: String(complete.ht2Home),
@@ -333,12 +484,16 @@ export const ScoreEditorModal: React.FC<ScoreEditorModalProps> = ({
     const st = eventStates[evKey] || (ev.id ? eventStates[ev.id] : undefined);
     if (!st) return;
     const formatted = computeFormattedFromHalves(st);
+    const nextPred = st.prediction?.trim() || ev.prediction;
+    const nextOdd = parseEditableOdd(st.odd, ev.odd);
     updateEventScore(
       coupon.id,
       ev.id || evKey,
       formatted.scoreFinal,
       st.status,
-      formatted.scoreDetail
+      formatted.scoreDetail,
+      nextPred,
+      nextOdd
     );
     if (closeAfter) {
       onClose();
@@ -352,9 +507,14 @@ export const ScoreEditorModal: React.FC<ScoreEditorModalProps> = ({
       if (targetEventId && !showAllEvents && evKey !== targetEventId && e.id !== targetEventId) {
         return;
       }
-      const adapted = adaptEventResultToPrediction(e, isWin);
+      const prevSt = newStates[evKey];
+      const effectiveEv: MatchEvent = {
+        ...e,
+        prediction: prevSt?.prediction?.trim() || e.prediction,
+      };
+      const adapted = adaptEventResultToPrediction(effectiveEv, isWin);
       const complete = ensureTwoHalvesScoreFormat({
-        event: e,
+        event: effectiveEv,
         rawScoreFinal: adapted.actualScore,
         rawScoreDetail: adapted.halftimeScore,
         isWin,
@@ -365,6 +525,8 @@ export const ScoreEditorModal: React.FC<ScoreEditorModalProps> = ({
         ht2Home: String(complete.ht2Home),
         ht2Away: String(complete.ht2Away),
         status: isWin ? 'Gain' : 'Perdu',
+        prediction: prevSt?.prediction ?? String(e.prediction || '1X2. V1'),
+        odd: prevSt?.odd ?? formatCleanOdds(Number(e.odd) || 1.5),
       };
     });
     setEventStates(newStates);
@@ -384,6 +546,8 @@ export const ScoreEditorModal: React.FC<ScoreEditorModalProps> = ({
           ht2Home: '1',
           ht2Away: '0',
           status: (isWin ? 'Gain' : 'Perdu') as BetStatus,
+          prediction: String(ev.prediction || '1X2. V1'),
+          odd: formatCleanOdds(Number(ev.odd) || 1.5),
         };
         const formatted = computeFormattedFromHalves(st);
         updateEventScore(
@@ -391,7 +555,9 @@ export const ScoreEditorModal: React.FC<ScoreEditorModalProps> = ({
           ev.id || evKey,
           formatted.scoreFinal,
           isWin ? 'Gain' : 'Perdu',
-          formatted.scoreDetail
+          formatted.scoreDetail,
+          st.prediction?.trim() || ev.prediction,
+          parseEditableOdd(st.odd, ev.odd)
         );
         onClose();
         return;
@@ -399,7 +565,12 @@ export const ScoreEditorModal: React.FC<ScoreEditorModalProps> = ({
     }
 
     const customScores: {
-      [eventId: string]: { scoreFinal: string; halftimeScore: string };
+      [eventId: string]: {
+        scoreFinal: string;
+        halftimeScore: string;
+        prediction?: string;
+        odd?: number;
+      };
     } = {};
 
     coupon.events.forEach((ev, idx) => {
@@ -411,6 +582,8 @@ export const ScoreEditorModal: React.FC<ScoreEditorModalProps> = ({
         const entry = {
           scoreFinal: formatted.scoreFinal,
           halftimeScore: formatted.scoreDetail,
+          prediction: st.prediction?.trim() || ev.prediction,
+          odd: parseEditableOdd(st.odd, ev.odd),
         };
         customScores[evKey] = entry;
         if (ev.id) customScores[ev.id] = entry;
@@ -438,8 +611,8 @@ export const ScoreEditorModal: React.FC<ScoreEditorModalProps> = ({
       Alert.alert(
         isWin ? 'Coupon validé (Gain / Payé)' : 'Coupon marqué comme Perdu',
         isWin
-          ? `Les scores des 2 mi-temps ont été enregistrés. Le coupon est maintenant Payé (${coupon.potentialPayout.toLocaleString('fr-FR')} ₣).`
-          : 'Le coupon a été marqué comme Perdu avec les scores saisis.'
+          ? `Les pronostics et scores des 2 mi-temps ont été enregistrés. Le coupon est maintenant Payé.`
+          : 'Le coupon a été marqué comme Perdu avec les pronostics et scores saisis.'
       );
     }
   };
@@ -459,7 +632,9 @@ export const ScoreEditorModal: React.FC<ScoreEditorModalProps> = ({
           ev.id || evKey,
           formatted.scoreFinal,
           st.status,
-          formatted.scoreDetail
+          formatted.scoreDetail,
+          st.prediction?.trim() || ev.prediction,
+          parseEditableOdd(st.odd, ev.odd)
         );
       }
     });
@@ -467,7 +642,7 @@ export const ScoreEditorModal: React.FC<ScoreEditorModalProps> = ({
     if (Platform.OS !== 'web') {
       Alert.alert(
         'Événement(s) mis à jour',
-        'Le statut (Accepté / Perdu / Gain) et les scores ont été mis à jour individuellement.'
+        'Le pronostic, la cote, le statut et les scores ont été mis à jour.'
       );
     }
   };
@@ -538,10 +713,10 @@ export const ScoreEditorModal: React.FC<ScoreEditorModalProps> = ({
               numberOfLines={1}
               adjustsFontSizeToFit
             >
-              Saisir les scores des 2 mi-temps
+              Modifier pronostic & scores
             </Text>
             <Text style={[styles.subtitle, { color: currentTheme.textSecondary, fontSize: font(12) }]}>
-              Coupon № {coupon.id} • Validation & Scores (1ère et 2ème mi-temps)
+              Coupon № {coupon.id} • Pronostic, cote, scores & statut (même terminé)
             </Text>
           </View>
           <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
@@ -616,12 +791,68 @@ export const ScoreEditorModal: React.FC<ScoreEditorModalProps> = ({
               ht2Home: '1',
               ht2Away: '0',
               status: resolveInitialEventStatus(ev),
+              prediction: String(ev.prediction || '1X2. V1'),
+              odd: formatCleanOdds(Number(ev.odd) || 1.5),
             };
             const computed = computeFormattedFromHalves(current);
+            const isIndianPokerEv = isIndianPokerEvent(ev);
+            const isYahtzeeEv = !isIndianPokerEv && isYahtzeeEvent(ev);
+            const isPokerEv = !isIndianPokerEv && !isYahtzeeEv && isPokerEventCheck(ev);
+            const hideHalvesInput = isIndianPokerEv || isYahtzeeEv || isPokerEv;
+            const isFifaEv = !hideHalvesInput && isFifaLikeEvent(ev);
             const homeName =
               typeof ev.homeTeam === 'string' ? ev.homeTeam : ev.homeTeam?.name || 'Équipe 1';
             const awayName =
               typeof ev.awayTeam === 'string' ? ev.awayTeam : ev.awayTeam?.name || 'Équipe 2';
+
+            const exactScorePresetLabel = `Score exact. ${computed.totalH}-${computed.totalA}`;
+            const exactScoreSuggestedOdd = isFifaEv
+              ? estimateFifaExactScoreOdd(computed.totalH, computed.totalA, 'regular')
+              : undefined;
+            const totalGoals = computed.totalH + computed.totalA;
+            const quickPresets: Array<{ label: string; value: string; odd?: string }> = isIndianPokerEv
+              ? ALL_INDIAN_POKER_OPTIONS.map((opt) => ({
+                  label: `${opt.optionLabel} (${formatCleanOdds(opt.odd)})`,
+                  value: opt.predictionLabel,
+                  odd: formatCleanOdds(opt.odd),
+                }))
+              : isYahtzeeEv
+              ? ALL_YAHTZEE_OPTIONS.map((opt) => ({
+                  label: `${opt.optionLabel} (${formatCleanOdds(opt.odd)})`,
+                  value: opt.predictionLabel,
+                  odd: formatCleanOdds(opt.odd),
+                }))
+              : isPokerEv
+              ? [
+                  { label: 'Une Paire', value: 'Combinaison gagnante. Une Paire' },
+                  { label: 'Deux Paires', value: 'Combinaison gagnante. Deux Paires' },
+                  { label: 'Brelan', value: 'Combinaison gagnante. Brelan' },
+                  { label: 'Quinte', value: 'Combinaison gagnante. Quinte' },
+                  { label: 'Couleur', value: 'Combinaison gagnante. Couleur' },
+                ]
+              : [
+                  {
+                    label: `Score exact ${computed.totalH}-${computed.totalA}`,
+                    value: exactScorePresetLabel,
+                    odd: exactScoreSuggestedOdd,
+                  },
+                  { label: '1X2. V1', value: '1X2. V1' },
+                  { label: '1X2. X', value: '1X2. X' },
+                  { label: '1X2. V2', value: '1X2. V2' },
+                  { label: 'DC 1X', value: 'Double chance. 1X' },
+                  { label: 'DC 12', value: 'Double chance. 12' },
+                  { label: 'DC 2X', value: 'Double chance. 2X' },
+                  { label: 'BTTS Oui', value: 'Deux équipes vont marquer. Oui' },
+                  { label: 'BTTS Non', value: 'Deux équipes vont marquer. Non' },
+                  {
+                    label: totalGoals >= 4 ? `Total +${totalGoals - 0.5}` : 'Total +2.5',
+                    value:
+                      totalGoals >= 4
+                        ? `Total. (${totalGoals - 0.5}) Plus de`
+                        : 'Total. (2.5) Plus de',
+                  },
+                  { label: 'Total -2.5', value: 'Total. (2.5) Moins de' },
+                ];
 
             return (
               <View
@@ -647,13 +878,108 @@ export const ScoreEditorModal: React.FC<ScoreEditorModalProps> = ({
                 </View>
 
                 <Text style={[styles.eventMatch, { color: currentTheme.textPrimary }]}>
-                  {homeName} vs {awayName}
-                </Text>
-                <Text style={[styles.eventPrediction, { color: currentTheme.textSecondary }]}>
-                  Pronostic : {ev.prediction}
+                  {isPokerEv ? 'TvBet. POKER' : `${homeName} vs ${awayName}`}
                 </Text>
 
-                {/* Saisie 1ère Mi-Temps et 2ème Mi-Temps */}
+                {/* Édition directe du Pronostic et de la Cote (autorisée même si terminé / Payé / Perdu) */}
+                <View style={styles.predictionEditorBlock}>
+                  <View style={styles.predictionRow}>
+                    <View style={styles.predictionFieldWrap}>
+                      <Text style={[styles.inputLabel, { color: currentTheme.textSecondary }]}>
+                        Pronostic (modifiable) :
+                      </Text>
+                      <TextInput
+                        value={current.prediction}
+                        onChangeText={(txt) => handlePredictionChange(evKey, txt)}
+                        onFocus={() => setActiveField(null)}
+                        placeholder="Ex: Score exact. 2-1, 1X2. V1..."
+                        placeholderTextColor={currentTheme.textSecondary}
+                        style={[
+                          styles.predictionTextInput,
+                          {
+                            backgroundColor: inputBg,
+                            color: currentTheme.textPrimary,
+                            borderColor: currentTheme.border || '#CBD5E1',
+                          },
+                          Platform.OS === 'web' && ({ outlineStyle: 'none' } as any),
+                        ]}
+                        {...(Platform.OS === 'web' ? ({ 'data-keep-input-focus': 'true' } as any) : {})}
+                      />
+                    </View>
+                    <View style={styles.oddFieldWrap}>
+                      <Text style={[styles.inputLabel, { color: currentTheme.textSecondary }]}>
+                        Cote :
+                      </Text>
+                      <TextInput
+                        value={current.odd}
+                        onChangeText={(txt) => handleOddChange(evKey, txt)}
+                        onFocus={() => setActiveField(null)}
+                        keyboardType="decimal-pad"
+                        placeholder="1.85"
+                        placeholderTextColor={currentTheme.textSecondary}
+                        style={[
+                          styles.oddTextInput,
+                          {
+                            backgroundColor: inputBg,
+                            color: currentTheme.textPrimary,
+                            borderColor: currentTheme.border || '#CBD5E1',
+                          },
+                          Platform.OS === 'web' && ({ outlineStyle: 'none' } as any),
+                        ]}
+                        {...(Platform.OS === 'web' ? ({ 'data-keep-input-focus': 'true' } as any) : {})}
+                      />
+                    </View>
+                  </View>
+
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    keyboardShouldPersistTaps="always"
+                    style={styles.presetChipsScroll}
+                    contentContainerStyle={styles.presetChipsContent}
+                  >
+                    {quickPresets.map((preset) => {
+                      const isSelected =
+                        current.prediction.trim().toLowerCase() === preset.value.toLowerCase();
+                      return (
+                        <TouchableOpacity
+                          key={preset.value}
+                          activeOpacity={0.78}
+                          onPress={() =>
+                            handleSelectPredictionPreset(evKey, preset.value, preset.odd)
+                          }
+                          style={[
+                            styles.presetChip,
+                            {
+                              backgroundColor: isSelected
+                                ? currentTheme.primary || payeGreen
+                                : inputBg,
+                              borderColor: isSelected
+                                ? currentTheme.primary || payeGreen
+                                : currentTheme.border || '#CBD5E1',
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.presetChipText,
+                              {
+                                color: isSelected ? '#FFFFFF' : currentTheme.textPrimary,
+                                fontWeight: isSelected ? '700' : '600',
+                              },
+                            ]}
+                          >
+                            {preset.label}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </ScrollView>
+                </View>
+
+                {/* Saisie 1ère Mi-Temps et 2ème Mi-Temps (masquée pour IndianPoker / Yahtzee / Poker) */}
+                {!hideHalvesInput && (
+                <>
                 <View style={styles.halvesContainer}>
                   {/* 1ère Mi-Temps */}
                   <View
@@ -849,6 +1175,8 @@ export const ScoreEditorModal: React.FC<ScoreEditorModalProps> = ({
                     {computed.scoreDetail}
                   </Text>
                 </View>
+                </>
+                )}
 
                 {/* Statut individuel de l'événement (Accepté / Perdu / Gain) adapté au thème */}
                 <View style={styles.statusPillsBox}>
@@ -1156,6 +1484,56 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     color: Colors.textSecondary,
     marginBottom: 10,
+  },
+  predictionEditorBlock: {
+    marginTop: 6,
+    marginBottom: 10,
+  },
+  predictionRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 8,
+  },
+  predictionFieldWrap: {
+    flex: 1,
+  },
+  oddFieldWrap: {
+    width: 78,
+  },
+  predictionTextInput: {
+    height: 36,
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  oddTextInput: {
+    height: 36,
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    fontSize: 13,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  presetChipsScroll: {
+    marginTop: 7,
+  },
+  presetChipsContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingRight: 6,
+  },
+  presetChip: {
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 7,
+    borderWidth: 1,
+  },
+  presetChipText: {
+    fontSize: 11,
   },
   halvesContainer: {
     flexDirection: 'row',

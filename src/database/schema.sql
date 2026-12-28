@@ -24,6 +24,14 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);
 CREATE INDEX IF NOT EXISTS idx_users_session_token ON users(session_token);
 
+-- 1b. Tombstones des utilisateurs explicitement supprimés par l'administrateur
+-- Empêche la résurrection lors de la fusion anti-wipe sans jamais bloquer la recréation manuelle
+CREATE TABLE IF NOT EXISTS deleted_users (
+    id TEXT PRIMARY KEY,
+    username TEXT UNIQUE NOT NULL,
+    deleted_at TEXT DEFAULT (datetime('now'))
+);
+
 -- 2. Table principale des paris / tickets (bets)
 CREATE TABLE IF NOT EXISTS bets (
     id TEXT PRIMARY KEY,
@@ -35,6 +43,12 @@ CREATE TABLE IF NOT EXISTS bets (
     potential_gains REAL NOT NULL,
     actual_gains REAL DEFAULT 0,
     status TEXT NOT NULL DEFAULT 'Accepté',
+    start_date TEXT DEFAULT NULL,
+    match_time TEXT DEFAULT NULL,
+    match_date TEXT DEFAULT NULL,
+    game_category TEXT DEFAULT NULL,
+    draw_number TEXT DEFAULT NULL,
+    round_code TEXT DEFAULT NULL,
     created_at TEXT DEFAULT (datetime('now')),
     updated_at TEXT DEFAULT (datetime('now')),
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
@@ -57,6 +71,16 @@ CREATE TABLE IF NOT EXISTS bet_items (
     status TEXT DEFAULT 'En cours',
     final_score TEXT DEFAULT NULL,
     event_date TEXT DEFAULT NULL,
+    start_date TEXT DEFAULT NULL,
+    match_time TEXT DEFAULT NULL,
+    match_date TEXT DEFAULT NULL,
+    game_category TEXT DEFAULT NULL,
+    badge TEXT DEFAULT NULL,
+    round_code TEXT DEFAULT NULL,
+    poker_result TEXT DEFAULT NULL,
+    mk_result TEXT DEFAULT NULL,
+    yahtzee_result TEXT DEFAULT NULL,
+    indian_poker_result TEXT DEFAULT NULL,
     FOREIGN KEY (bet_id) REFERENCES bets(id) ON DELETE CASCADE
 );
 
@@ -177,3 +201,19 @@ CREATE TABLE IF NOT EXISTS fb_sync_state (
     value TEXT NOT NULL,
     updated_at TEXT DEFAULT (datetime('now'))
 );
+
+-- 11. Coupons partagés par code entre tous les utilisateurs de l'application
+CREATE TABLE IF NOT EXISTS shared_coupons (
+    code TEXT PRIMARY KEY,
+    created_by_user_id TEXT DEFAULT NULL,
+    created_by_username TEXT DEFAULT NULL,
+    ticket_type TEXT NOT NULL DEFAULT 'Combiné',
+    stake REAL NOT NULL DEFAULT 500,
+    total_odds REAL NOT NULL DEFAULT 1,
+    events_json TEXT NOT NULL,
+    uses_count INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT DEFAULT (datetime('now')),
+    updated_at TEXT DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_shared_coupons_created_at ON shared_coupons(created_at DESC);

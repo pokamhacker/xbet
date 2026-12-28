@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import {
   View,
   Text,
@@ -8,17 +8,19 @@ import {
   Modal,
   TextInput,
   Alert,
-  Image,
   Platform,
-  Dimensions,
   StatusBar,
   Share,
+  KeyboardAvoidingView,
+  Pressable,
+  Animated,
 } from 'react-native';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import * as Clipboard from 'expo-clipboard';
+import { Ionicons } from '@expo/vector-icons';
 import Svg, { Path, Circle } from 'react-native-svg';
 import { useIsFocused } from '@react-navigation/native';
 import { useResponsive } from '../utils/responsive';
-import { getTopSafeInset, useSyncTopSafeAreaColor } from '../utils/systemTopBar';
+import { getTopSafeInset, useSyncTopSafeAreaColor, useSyncModalTopSafeArea } from '../utils/systemTopBar';
 import { useThemeStore } from '../store/themeStore';
 import {
   getHeaderBgColor,
@@ -26,11 +28,13 @@ import {
   getStatusBarStyleForTheme,
 } from '../theme/themes';
 import { useBetStore } from '../store/useBetStore';
-import { useCouponStore } from '../store/couponStore';
+import { useCouponStore, computeTicketOdds, computeRawTicketOdds } from '../store/couponStore';
 import { useAuthStore } from '../store/authStore';
+import { BetSlip, MatchEvent } from '../types/bet';
 import { formatCleanOdds } from '../utils/oddsFormatter';
 import { EventCard, OddTrendDirection } from '../components/coupon/EventCard';
 import { BetBottomSheet } from '../components/coupon/BetBottomSheet';
+import { BetSuccessBottomSheet } from '../components/coupon/BetSuccessBottomSheet';
 import {
   SaveCouponModal,
   ClearCouponConfirmModal,
@@ -38,7 +42,24 @@ import {
 import { CouponActionSheet } from '../components/coupon/CouponActionSheet';
 import { EmptyCouponActions } from '../components/coupon/EmptyCouponActions';
 import { LoadCouponModal } from '../components/coupon/LoadCouponModal';
-import { BrandLogo } from '../components/common/BrandLogo';
+import {
+  OddsPolicyBottomSheet,
+  AdvancebetInfoModal,
+  DailyComboBottomSheet,
+  EventSearchBottomSheet,
+  DepositBottomSheet,
+  OddsChangedConfirmModal,
+} from '../components/coupon/CouponSettingsModals';
+import {
+  isOneXBetTheme,
+  getOneXBetCouponPalette,
+  formatOneXBetAmount,
+  ONEXBET_MIN_STAKE,
+  ONEXBET_MAX_STAKE,
+  ONEXBET_FONT_FAMILY,
+  triggerLightHaptic,
+  triggerWarningHaptic,
+} from '../components/coupon/oneXBetCouponTheme';
 import {
   TrashBinIcon,
   CouponMenuDotsIcon,
@@ -47,14 +68,40 @@ import {
   createAppRefreshControl,
   useAppRefresh,
 } from '../components/common/AppRefreshControl';
+import { useTranslation } from '../store/languageStore';
+import { BalanceEditorModal } from '../components/modals/BalanceEditorModal';
+
+interface FeedbackToastState {
+  message: string;
+  actionLabel?: string;
+  onAction?: () => void;
+  tone?: 'default' | 'success' | 'error';
+}
 
 export default function CouponScreen({ navigation }: any) {
   const { theme, currentTheme: rawCurrentTheme, currentBrand } = useThemeStore();
+  const { t, translateType } = useTranslation();
   const currentTheme = rawCurrentTheme || theme;
-  const { balance, deposit } = useBetStore();
+  const isOneXBet = isOneXBetTheme(currentTheme, currentBrand);
+  const oneXPalette = useMemo(
+    () => getOneXBetCouponPalette(currentTheme),
+    [currentTheme]
+  );
+
+  const { balance, deposit, withdraw, setBalance, coupons } = useBetStore();
   const { currentUser } = useAuthStore();
   const isFocused = useIsFocused();
-  const { font, moderateScale, isTablet, insets, contentContainerStyle } = useResponsive();
+  const {
+    insets,
+    topSafeInset,
+    bottomSafeInset,
+    bottomTabBarHeight,
+    horizontalPadding,
+    isNarrowPhone,
+    isProMaxPhone,
+    contentContainerStyle,
+    modalSheetStyle,
+  } = useResponsive();
   const { refreshing, onRefresh } = useAppRefresh();
 
   const {
@@ -64,17 +111,22 @@ export default function CouponScreen({ navigation }: any) {
     setTicketType,
     stake,
     setStake,
+    oddsPolicy,
+    setOddsPolicy,
     isLoadSheetVisible,
     setLoadSheetVisible,
     isBetSheetVisible,
     setBetSheetVisible,
+    addEvent,
     removeEvent,
-    clearSlip,
+    restoreEvent,
     clearCoupon,
     loadByCode,
+    loadByCodeAsync,
+    loadDailyAccumulator,
     placeBet,
     saveCouponCode,
-    getTotalOdds,
+    saveCouponCodeAsync,
     getPotentialPayout,
   } = useCouponStore();
 
@@ -86,16 +138,18 @@ export default function CouponScreen({ navigation }: any) {
   }, [storeSelections, activeEvents]);
 
   const hasSelections = currentSelections.length > 0;
-  const totalOdds = getTotalOdds();
   const potentialPayout = getPotentialPayout();
 
   // État d'expansion du BottomSheet amovible
   const [localIsExpanded, setLocalIsExpanded] = useState(false);
   const isExpanded = localIsExpanded || isBetSheetVisible;
-  const setIsExpanded = (val: boolean) => {
-    setLocalIsExpanded(val);
-    setBetSheetVisible(val);
-  };
+  const setIsExpanded = useCallback(
+    (val: boolean) => {
+      setLocalIsExpanded(val);
+      setBetSheetVisible(val);
+    },
+    [setBetSheetVisible]
+  );
 
   // Modales & Menus
   const [showTicketTypeMenu, setShowTicketTypeMenu] = useState(false);
@@ -105,23 +159,76 @@ export default function CouponScreen({ navigation }: any) {
   const [savedCouponCode, setSavedCouponCode] = useState('');
   const [isBoosterDismissed, setIsBoosterDismissed] = useState(false);
 
+  // Modales exclusives 1xBet
+  const [placedSuccessCoupon, setPlacedSuccessCoupon] = useState<BetSlip | null>(null);
+  const [showBetSuccessSheet, setShowBetSuccessSheet] = useState(false);
+  const [showOddsPolicySheet, setShowOddsPolicySheet] = useState(false);
+  const [showAdvancebetModal, setShowAdvancebetModal] = useState(false);
+  const [showDailyComboSheet, setShowDailyComboSheet] = useState(false);
+  const [showEventSearchSheet, setShowEventSearchSheet] = useState(false);
+  const [pendingOddsConfirm, setPendingOddsConfirm] = useState<{
+    previousOdds: string;
+    currentOdds: string;
+    stakeOverride?: number;
+  } | null>(null);
+
   // Panneau de Pari (3 Onglets) : Mise | Code promo | Cote de référence
   const [betTab, setBetTab] = useState<'Mise' | 'Code promo' | 'Cote de référence'>('Mise');
   const [promoCodeInput, setPromoCodeInput] = useState('');
-  const [oddsPolicy, setOddsPolicy] = useState<'ask' | 'up' | 'any'>('ask');
+  const [referenceOddInput, setReferenceOddInput] = useState('');
+  const [isPlacingBet, setIsPlacingBet] = useState(false);
+  const [betError, setBetError] = useState<string | null>(null);
 
-  // Modale Recharger Compte
+  // Modale Recharger Compte (non-1xBet + partagée état)
   const [showDepositModal, setShowDepositModal] = useState(false);
   const [depositAmount, setDepositAmount] = useState('50000');
 
-  // Réaffiche le Booster de Combiné si l'utilisateur vide puis regarnit le coupon
+  // Toast de retour visuel élégant (1xBet)
+  const [toast, setToast] = useState<FeedbackToastState | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toastOpacity = useRef(new Animated.Value(0)).current;
+
+  const showToast = useCallback(
+    (nextToast: FeedbackToastState, durationMs = 3200) => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      setToast(nextToast);
+      toastOpacity.setValue(0);
+      Animated.timing(toastOpacity, {
+        toValue: 1,
+        duration: 180,
+        useNativeDriver: true,
+      }).start();
+      toastTimerRef.current = setTimeout(() => {
+        Animated.timing(toastOpacity, {
+          toValue: 0,
+          duration: 180,
+          useNativeDriver: true,
+        }).start(() => setToast(null));
+      }, durationMs);
+    },
+    [toastOpacity]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  // Réinitialise l'erreur dès que l'utilisateur modifie la mise, l'onglet ou les sélections
+  useEffect(() => {
+    setBetError(null);
+  }, [stake, betTab, promoCodeInput, currentSelections.length]);
+
+  // Réaffiche le Booster de Combiné si l'utilisateur vide puis regarnit le coupon (thèmes non-1xBet)
   useEffect(() => {
     if (!hasSelections) {
       setIsBoosterDismissed(false);
+      setLocalIsExpanded(false);
     }
   }, [hasSelections]);
 
-  // Suivi dynamique temps réel des variations de cotes (hausse verte / baisse rouge + ancienne cote barrée)
+  // Suivi dynamique temps réel des variations de cotes
   const [liveEventOdds, setLiveEventOdds] = useState<
     Record<string, { odd: number; trend: OddTrendDirection }>
   >({});
@@ -150,79 +257,54 @@ export default function CouponScreen({ navigation }: any) {
     });
   }, [hasSelections, currentSelections]);
 
+  const effectiveTicketType: 'Simple' | 'Combiné' | 'Système' = useMemo(() => {
+    if (currentSelections.length <= 1) return 'Simple';
+    if (ticketType === 'Système' && currentSelections.length >= 3) return 'Système';
+    if (ticketType === 'Simple') return 'Combiné';
+    return ticketType;
+  }, [currentSelections.length, ticketType]);
+
+  const effectiveRawTotalOdds = useMemo(() => {
+    if (!hasSelections) return 1;
+    return computeRawTicketOdds(
+      currentSelections,
+      effectiveTicketType,
+      (ev) => liveEventOdds[ev.id]?.odd ?? (Number(ev.odd) || 1)
+    );
+  }, [hasSelections, currentSelections, liveEventOdds, effectiveTicketType]);
+
   const effectiveTotalOdds = useMemo(() => {
     if (!hasSelections) return 1;
-    if (ticketType === 'Simple') {
-      const first = currentSelections[0];
-      return liveEventOdds[first.id]?.odd ?? (Number(first.odd) || 1);
-    }
-    return currentSelections.reduce((acc, ev) => {
-      const o = liveEventOdds[ev.id]?.odd ?? (Number(ev.odd) || 1);
-      return acc * o;
-    }, 1);
-  }, [hasSelections, currentSelections, liveEventOdds, ticketType]);
+    return Math.floor((effectiveRawTotalOdds + 1e-12) * 1000) / 1000;
+  }, [hasSelections, effectiveRawTotalOdds]);
 
-  // Simulation réaliste d'oscillations de cotes en direct tant que l'écran Coupon est actif
+  // Conserver les cotes officielles stables et exactes pour tous les thèmes (sans dérive aléatoire artificielle
+  // ni flèches ▲/▼ bloquées sur les cotes FIFA / Football exactes).
   useEffect(() => {
-    if (!isFocused || !hasSelections) return;
-
-    let strikeClearTimer: ReturnType<typeof setTimeout> | null = null;
-    const interval = setInterval(() => {
-      tickStepRef.current += 1;
-      const step = tickStepRef.current;
-
-      setLiveEventOdds((prev) => {
-        const ids = currentSelections.map((e) => e.id);
-        if (ids.length === 0) return prev;
-        const targetId = ids[step % ids.length];
-        const baseEv = currentSelections.find((e) => e.id === targetId);
-        const currentVal = prev[targetId]?.odd ?? (Number(baseEv?.odd) || 1.8);
-
-        // Alternance hausse / baisse réaliste
-        const delta = step % 3 === 1 ? -0.02 : step % 3 === 2 ? 0.025 : -0.015;
-        const updatedOdd = Math.max(1.05, Number((currentVal + delta).toFixed(3)));
-        const direction: OddTrendDirection =
-          updatedOdd > currentVal ? 'up' : updatedOdd < currentVal ? 'down' : 'stable';
-
-        const prevProd = currentSelections.reduce((acc, ev) => {
-          const val = prev[ev.id]?.odd ?? (Number(ev.odd) || 1);
-          return acc * val;
-        }, 1);
-
-        const nextMap: Record<string, { odd: number; trend: OddTrendDirection }> = {};
-        currentSelections.forEach((ev) => {
-          if (ev.id === targetId) {
-            nextMap[ev.id] = { odd: updatedOdd, trend: direction };
-          } else {
-            nextMap[ev.id] = prev[ev.id] || { odd: Number(ev.odd) || 1.5, trend: 'stable' };
-          }
-        });
-
-        const nextProd = currentSelections.reduce((acc, ev) => {
-          return acc * (nextMap[ev.id]?.odd ?? 1);
-        }, 1);
-
-        if (nextProd < prevProd) {
-          setPreviousTotalOddsStr(formatCleanOdds(prevProd));
-          setTotalOddsTrend('down');
-          if (strikeClearTimer) clearTimeout(strikeClearTimer);
-          strikeClearTimer = setTimeout(() => {
-            setPreviousTotalOddsStr(null);
-          }, 3200);
-        } else if (nextProd > prevProd) {
-          setPreviousTotalOddsStr(null);
-          setTotalOddsTrend('up');
+    if (!hasSelections) {
+      setLiveEventOdds({});
+      setPreviousTotalOddsStr(null);
+      setTotalOddsTrend('stable');
+      return;
+    }
+    setLiveEventOdds((prev) => {
+      let changed = false;
+      const next: Record<string, { odd: number; trend: OddTrendDirection }> = {};
+      currentSelections.forEach((ev) => {
+        const officialOdd = Number(ev.odd) || 1;
+        if (!prev[ev.id] || prev[ev.id].odd !== officialOdd || prev[ev.id].trend !== 'stable') {
+          changed = true;
         }
-
-        return nextMap;
+        next[ev.id] = { odd: officialOdd, trend: 'stable' };
       });
-    }, 4200);
-
-    return () => {
-      clearInterval(interval);
-      if (strikeClearTimer) clearTimeout(strikeClearTimer);
-    };
-  }, [isFocused, hasSelections, currentSelections]);
+      if (!changed && Object.keys(prev).length === currentSelections.length) {
+        return prev;
+      }
+      return next;
+    });
+    setPreviousTotalOddsStr(null);
+    setTotalOddsTrend('stable');
+  }, [hasSelections, currentSelections]);
 
   // Formatage de la cote globale pour l'affichage
   const totalOddsDisplay = useMemo(() => {
@@ -232,49 +314,100 @@ export default function CouponScreen({ navigation }: any) {
 
   const effectivePotentialPayout = useMemo(() => {
     if (!hasSelections) return potentialPayout;
-    return Math.round((stake || 0) * effectiveTotalOdds * 100) / 100;
-  }, [hasSelections, stake, effectiveTotalOdds, potentialPayout]);
+    return Math.round((stake || 0) * effectiveRawTotalOdds * 100) / 100;
+  }, [hasSelections, stake, effectiveRawTotalOdds, potentialPayout]);
 
-  // Nombre de sélections qualifiées (cote >= 1.2) pour le Booster de Combiné
-  const remainingBoosterSelections = useMemo(() => {
-    const qualifying = currentSelections.filter((ev) => {
-      const oddVal = liveEventOdds[ev.id]?.odd ?? Number(ev.odd ?? 0);
-      return oddVal >= 1.2;
-    }).length;
-    return Math.max(0, 4 - qualifying);
-  }, [currentSelections, liveEventOdds]);
+  // Solde utilisateur actuel (synchronisé betStore <-> authStore)
+  const userBalance = typeof balance === 'number' ? balance : (currentUser?.balance ?? 0);
 
-  // Solde utilisateur actuel (avec support authStore ou betStore)
-  const userBalance = currentUser?.balance ?? balance;
-
-  // Partage natif du coupon
-  const handleShareCoupon = async () => {
-    const code = saveCouponCode() || savedCouponCode || 'LU631';
-    setSavedCouponCode(code);
-    try {
-      await Share.share({
-        message: `Voici mon code de coupon de pari : ${code}. Chargez-le dans l'application pour jouer ensemble !`,
-      });
-    } catch {
-      setIsSaveModalVisible(true);
-    }
-  };
+  // Calcul Advancebet réaliste à partir des coupons en cours
+  const { pendingBetsCount, advancebetAvailable } = useMemo(() => {
+    const pending = (coupons || []).filter(
+      (c) => c.status === 'Accepté' || c.status === 'En cours'
+    );
+    const totalPendingPotential = pending.reduce(
+      (sum, c) => sum + (Number(c.potentialPayout) || 0),
+      0
+    );
+    const avail =
+      pending.length > 0
+        ? Math.min(250000, Math.round(totalPendingPotential * 0.1))
+        : 0;
+    return {
+      pendingBetsCount: pending.length,
+      advancebetAvailable: avail,
+    };
+  }, [coupons]);
 
   // ---------------------------------------------------------------------------
   // HANDLERS
   // ---------------------------------------------------------------------------
 
-  // Sauvegarder le coupon de pari
-  const handleSaveCoupon = () => {
-    // 1. Génération ou récupération du code (ex: 'E9CN9')
-    const code = saveCouponCode();
-    if (code) {
-      setSavedCouponCode(code);
-      // 2. Fermer le Bottom Sheet d'options s'il est ouvert et replier le tiroir de mise
-      setShow3DotsMenu(false);
-      setIsExpanded(false);
-      // 3. Afficher UNIQUEMENT la nouvelle SaveCouponModal
+  // Suppression d'un événement avec option Annuler (Undo) sur 1xBet
+  const handleRemoveEvent = useCallback(
+    (eventId: string) => {
+      const removedIndex = currentSelections.findIndex((e) => e.id === eventId);
+      const removedEvent: MatchEvent | undefined =
+        removedIndex >= 0 ? currentSelections[removedIndex] : undefined;
+
+      removeEvent(eventId);
+
+      if (isOneXBet && removedEvent) {
+        showToast(
+          {
+            message: 'Événement retiré du coupon',
+            actionLabel: 'Annuler',
+            onAction: () => {
+              triggerLightHaptic();
+              restoreEvent(removedEvent, removedIndex);
+              setToast(null);
+            },
+          },
+          3800
+        );
+      }
+    },
+    [currentSelections, removeEvent, isOneXBet, showToast, restoreEvent]
+  );
+
+  // Partage natif du coupon (publié sur le backend partagé pour tous les utilisateurs)
+  const handleShareCoupon = async () => {
+    const savedRes = await saveCouponCodeAsync();
+    const code = savedRes.code || savedCouponCode || '1TSTV';
+    setSavedCouponCode(code);
+    const shareMessage = `Voici mon code de coupon de pari : ${code}. Chargez-le dans l'application pour jouer ensemble !`;
+    try {
+      if (Platform.OS === 'web') {
+        await Clipboard.setStringAsync(code);
+        if (isOneXBet) {
+          showToast({
+            message: `Code coupon ${code} copié pour le partage !`,
+            tone: 'success',
+          });
+        } else {
+          setIsSaveModalVisible(true);
+        }
+      } else {
+        await Share.share({ message: shareMessage });
+      }
+    } catch {
       setIsSaveModalVisible(true);
+    }
+  };
+
+  // Sauvegarder le coupon de pari (publication sur le serveur partagé + affichage modale)
+  const handleSaveCoupon = async () => {
+    setShow3DotsMenu(false);
+    setIsExpanded(false);
+    const savedRes = await saveCouponCodeAsync();
+    if (savedRes.code) {
+      setSavedCouponCode(savedRes.code);
+      setIsSaveModalVisible(true);
+    } else if (isOneXBet) {
+      showToast({
+        message: 'Aucun événement dans le coupon à enregistrer.',
+        tone: 'error',
+      });
     } else {
       Alert.alert('Erreur', 'Aucun événement dans le coupon à enregistrer.');
     }
@@ -287,52 +420,199 @@ export default function CouponScreen({ navigation }: any) {
     setIsExpanded(false);
   };
 
-  const handleClearSlip = handleClearAll;
+  // Exécution réelle du placement de pari
+  const executePlaceBet = useCallback(
+    (stakeOverride?: number) => {
+      if (betTab === 'Code promo' && !stakeOverride) {
+        if (!promoCodeInput.trim()) {
+          if (isOneXBet) {
+            triggerWarningHaptic();
+            setBetError('Veuillez saisir un code promo valide.');
+          } else {
+            Alert.alert('Code promo requis', 'Veuillez saisir un code promo valide.');
+          }
+          return;
+        }
+      }
 
-  // Valider et placer le pari
-  const handleConfirmBet = () => {
-    if (betTab === 'Code promo') {
-      if (!promoCodeInput.trim()) {
-        Alert.alert('Code promo requis', 'Veuillez saisir un code promo valide.');
+      const targetStake = stakeOverride !== undefined ? stakeOverride : stake;
+      const isPromoMode = betTab === 'Code promo' && stakeOverride === undefined;
+
+      if (!isPromoMode && isOneXBet) {
+        if (!Number.isFinite(targetStake) || targetStake < ONEXBET_MIN_STAKE) {
+          triggerWarningHaptic();
+          setBetError(
+            `Mise minimale autorisée : ${formatOneXBetAmount(ONEXBET_MIN_STAKE)}`
+          );
+          return;
+        }
+        if (targetStake > ONEXBET_MAX_STAKE) {
+          triggerWarningHaptic();
+          setBetError(
+            `Mise maximale autorisée : ${formatOneXBetAmount(ONEXBET_MAX_STAKE)}`
+          );
+          return;
+        }
+        if (targetStake > userBalance) {
+          triggerWarningHaptic();
+          setBetError('Solde insuffisant. Veuillez recharger votre compte.');
+          return;
+        }
+      }
+
+      const parsedRefOdd =
+        betTab === 'Cote de référence' && referenceOddInput.trim()
+          ? parseFloat(referenceOddInput.replace(',', '.'))
+          : undefined;
+      const finalOddsToUse =
+        parsedRefOdd && Number.isFinite(parsedRefOdd) && parsedRefOdd > 1
+          ? parsedRefOdd
+          : effectiveRawTotalOdds;
+
+      if (isOneXBet) {
+        setIsPlacingBet(true);
+        setBetError(null);
+        setTimeout(() => {
+          const result = placeBet({
+            stakeOverride: targetStake,
+            totalOddsOverride: finalOddsToUse,
+            promoCode: isPromoMode ? promoCodeInput.trim() : undefined,
+            referenceOdd: parsedRefOdd,
+            ticketTypeOverride: effectiveTicketType,
+            minStake: ONEXBET_MIN_STAKE,
+            maxStake: ONEXBET_MAX_STAKE,
+          });
+          setIsPlacingBet(false);
+
+          if (result.success) {
+            setIsExpanded(false);
+            setPromoCodeInput('');
+            setReferenceOddInput('');
+            setPlacedSuccessCoupon(result.placedCoupon || null);
+            setShowBetSuccessSheet(true);
+          } else {
+            triggerWarningHaptic();
+            setBetError(result.message);
+          }
+        }, 240);
         return;
       }
-    }
 
-    const result = placeBet();
-    if (result.success) {
-      setIsExpanded(false);
-      Alert.alert('Pari Enregistré !', result.message, [
-        {
-          text: 'Consulter dans l\'historique',
-          onPress: () => {
-            if (result.newCouponId) {
-              navigation.navigate('BetDetailTicket', { couponId: result.newCouponId });
-            } else {
-              navigation.navigate('Historique');
-            }
+      const result = placeBet({
+        stakeOverride: targetStake,
+        totalOddsOverride: finalOddsToUse,
+        promoCode: isPromoMode ? promoCodeInput.trim() : undefined,
+        ticketTypeOverride: effectiveTicketType,
+      });
+      if (result.success) {
+        setIsExpanded(false);
+        Alert.alert('Pari Enregistré !', result.message, [
+          {
+            text: "Consulter dans l'historique",
+            onPress: () => {
+              if (result.newCouponId) {
+                navigation.navigate('BetDetailTicket', { couponId: result.newCouponId });
+              } else {
+                navigation.navigate('Historique');
+              }
+            },
           },
-        },
-        { text: 'OK' },
-      ]);
-    } else {
-      Alert.alert('Impossible de placer le pari', result.message);
-    }
-  };
+          { text: 'OK' },
+        ]);
+      } else {
+        Alert.alert('Impossible de placer le pari', result.message);
+      }
+    },
+    [
+      betTab,
+      promoCodeInput,
+      stake,
+      isOneXBet,
+      userBalance,
+      referenceOddInput,
+      effectiveRawTotalOdds,
+      placeBet,
+      effectiveTicketType,
+      setIsExpanded,
+      navigation,
+    ]
+  );
 
-  // Charger le coupon par code via LoadCouponModal
-  const handleLoadCouponByCode = (code: string) => {
-    const res = loadByCode(code.trim().toUpperCase());
+  // Valider et placer le pari (vérifie la politique de changement de cote si 'ask')
+  const handleConfirmBet = useCallback(() => {
+    if (
+      isOneXBet &&
+      oddsPolicy === 'ask' &&
+      totalOddsTrend === 'down' &&
+      previousTotalOddsStr
+    ) {
+      setPendingOddsConfirm({
+        previousOdds: previousTotalOddsStr,
+        currentOdds: totalOddsDisplay,
+      });
+      return;
+    }
+    executePlaceBet();
+  }, [
+    isOneXBet,
+    oddsPolicy,
+    totalOddsTrend,
+    previousTotalOddsStr,
+    totalOddsDisplay,
+    executePlaceBet,
+  ]);
+
+  // Pari instantané depuis les 3 boutons bleus (90 ₣, 1 000 ₣, 2 500 ₣)
+  const handleInstantBet = useCallback(
+    (amount: number) => {
+      setStake(amount);
+      if (
+        isOneXBet &&
+        oddsPolicy === 'ask' &&
+        totalOddsTrend === 'down' &&
+        previousTotalOddsStr
+      ) {
+        setPendingOddsConfirm({
+          previousOdds: previousTotalOddsStr,
+          currentOdds: totalOddsDisplay,
+          stakeOverride: amount,
+        });
+        return;
+      }
+      executePlaceBet(amount);
+    },
+    [
+      setStake,
+      isOneXBet,
+      oddsPolicy,
+      totalOddsTrend,
+      previousTotalOddsStr,
+      totalOddsDisplay,
+      executePlaceBet,
+    ]
+  );
+
+  // Charger le coupon par code via LoadCouponModal (supporte les codes partagés entre utilisateurs)
+  const handleLoadCouponByCode = async (code: string) => {
+    const res = await loadByCodeAsync(code.trim().toUpperCase());
     if (res.success) {
       setLoadSheetVisible(false);
-      Alert.alert('Coupon chargé !', res.message);
-    } else {
+      if (isOneXBet) {
+        showToast({
+          message: res.message,
+          tone: 'success',
+        });
+      } else {
+        Alert.alert('Coupon chargé !', res.message);
+      }
+    } else if (!isOneXBet) {
       Alert.alert('Erreur', res.message || 'Code de coupon invalide.');
     }
     return res;
   };
 
-  // Recharger le compte
-  const handleDeposit = () => {
+  // Recharger le compte (non-1xBet legacy modal)
+  const handleDepositLegacy = () => {
     const val = parseFloat(depositAmount);
     if (!isNaN(val) && val > 0) {
       deposit(val);
@@ -344,33 +624,79 @@ export default function CouponScreen({ navigation }: any) {
     }
   };
 
-  // ---------------------------------------------------------------------------
-  // RENDU PRINCIPAL
-  // ---------------------------------------------------------------------------
+  const handleDepositOneX = (amount: number) => {
+    deposit(amount);
+    showToast({
+      message: `Solde crédité de +${formatOneXBetAmount(amount)}`,
+      tone: 'success',
+    });
+  };
 
+  const handleWithdrawOneX = (amount: number) => {
+    withdraw(amount);
+    showToast({
+      message: `Solde réduit de −${formatOneXBetAmount(amount)}`,
+      tone: 'default',
+    });
+  };
+
+  const handleSetBalanceOneX = (amount: number) => {
+    setBalance(amount);
+    showToast({
+      message: `Nouveau solde : ${formatOneXBetAmount(amount)}`,
+      tone: 'success',
+    });
+  };
+
+  // ---------------------------------------------------------------------------
+  // COULEURS & THÉMATISATION MULTI-MARQUES
+  // ---------------------------------------------------------------------------
   const isDark = Boolean(currentTheme.isDark);
   const themeName = String(
     currentTheme?.name || currentTheme?.key || currentBrand || '1xbet'
   ).toLowerCase();
-  const isParipesa = themeName.includes('paripesa');
-  const isMegaPari = themeName.includes('megapari');
   const isMelbet = themeName.includes('melbet');
   const isBlack = themeName.includes('black');
 
   const rawScreenBg = getScreenBgColor(currentTheme);
   const rawHeaderBg = getHeaderBgColor(currentTheme);
-  const screenBg = isMelbet && isDark && !isBlack ? '#21262C' : rawScreenBg;
-  const headerBg =
-    isMelbet && isDark && !isBlack ? '#21262C' : hasSelections && isDark ? screenBg : rawHeaderBg;
+  const screenBg = isOneXBet
+    ? oneXPalette.screenBg
+    : isMelbet && isDark && !isBlack
+      ? '#21262C'
+      : rawScreenBg;
+  const headerBg = isOneXBet
+    ? oneXPalette.headerBg
+    : isMelbet && isDark && !isBlack
+      ? '#21262C'
+      : hasSelections && isDark
+        ? screenBg
+        : rawHeaderBg;
   const statusBarStyle = getStatusBarStyleForTheme(currentTheme, headerBg);
   useSyncTopSafeAreaColor(headerBg, statusBarStyle === 'light-content');
+  useSyncModalTopSafeArea(
+    Boolean(showTicketTypeMenu || (!isOneXBet && showDepositModal)),
+    headerBg,
+    isDark ? 0.56 : 0.44
+  );
 
-  const textPrimary = currentTheme.textPrimary || (isDark ? '#FFFFFF' : '#00325E');
-  const textSecondary = currentTheme.textSecondary || (isDark ? '#8FA2B6' : '#6E849B');
+  const textPrimary = isOneXBet
+    ? oneXPalette.textPrimary
+    : currentTheme.textPrimary || (isDark ? '#FFFFFF' : '#00325E');
+  const textSecondary = isOneXBet
+    ? oneXPalette.textSecondary
+    : currentTheme.textSecondary || (isDark ? '#8FA2B6' : '#6E849B');
 
-  // Couleur pour le sélecteur "Combiné ⌄" (#9BA3AE) et les icônes Corbeille / Menu (#7E8791)
-  const headerSelectorColor = isDark ? '#9BA3AE' : '#557089';
-  const headerIconsColor = isDark ? '#7E8791' : '#557089';
+  const headerSelectorColor = isOneXBet
+    ? oneXPalette.headerTitle
+    : isDark
+      ? '#9BA3AE'
+      : '#557089';
+  const headerIconsColor = isOneXBet
+    ? oneXPalette.headerIcon
+    : isDark
+      ? '#7E8791'
+      : '#557089';
   const boosterAccentColor = isMelbet
     ? '#D89228'
     : (currentTheme as any).accent || currentTheme.primary || '#D89228';
@@ -380,416 +706,580 @@ export default function CouponScreen({ navigation }: any) {
   ).length;
   const neededForBoosterBonus = Math.max(0, 4 - eligibleBoosterCount);
 
-  const effectiveTicketLabel =
-    currentSelections.length > 1 && ticketType === 'Simple'
-      ? 'Combiné'
-      : ticketType === 'Simple'
-        ? 'Pari simple'
-        : ticketType;
+  const effectiveTicketLabel = translateType(effectiveTicketType);
 
-  const topSafeInset = getTopSafeInset(insets?.top);
-
-  const androidBottomPad = Platform.OS === 'android' ? 12 : 0;
-  const bottomSafeInset =
-    (insets?.bottom ?? 0) > 0
-      ? Math.max(insets.bottom, androidBottomPad)
-      : Platform.OS === 'ios'
-        ? 20
-        : androidBottomPad;
-  const bottomTabBarHeight = 56 + bottomSafeInset;
+  const activeEventIds = useMemo(
+    () => currentSelections.map((ev) => ev.id),
+    [currentSelections]
+  );
 
   return (
-    <View
-      style={[
-        styles.safeArea,
-        {
-          backgroundColor: screenBg,
-        },
-      ]}
-    >
+    <View style={[styles.safeArea, { backgroundColor: screenBg }]}>
       <StatusBar
         animated
         barStyle={statusBarStyle}
         {...({ translucent: true, backgroundColor: 'transparent' } as any)}
       />
-      <View
-        style={[
-          styles.mainContainer,
-          {
-            backgroundColor: screenBg,
-            paddingBottom: bottomTabBarHeight,
-          },
-        ]}
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        keyboardVerticalOffset={0}
       >
-        {/* ===================================================================== */}
-        {/* 1. BARRE SUPÉRIEURE (HEADER — Fusionné avec le fond #21262C)          */}
-        {/* ===================================================================== */}
         <View
           style={[
-            styles.header,
+            styles.mainContainer,
             {
-              backgroundColor: headerBg,
-              borderBottomWidth: 0,
-              paddingTop: topSafeInset,
-              height: 52 + topSafeInset,
+              backgroundColor: screenBg,
+              paddingBottom: bottomTabBarHeight,
             },
           ]}
         >
-          {hasSelections ? (
-            <>
-              {/* Titre centré : Texte Combiné (16.5px, 500, #9BA3AE) avec chevron ⌄ (#9BA3AE) */}
-              <View style={[styles.headerCenterTitleWrap, { top: topSafeInset }]} pointerEvents="box-none">
-                <TouchableOpacity
-                  style={styles.ticketTypeDropdown}
-                  onPress={() => setShowTicketTypeMenu(true)}
-                  activeOpacity={0.7}
-                  accessibilityLabel="Type de pari"
-                  accessibilityRole="button"
-                >
-                  <Text style={[styles.ticketTypeDropdownText, { color: headerSelectorColor }]}>
-                    {effectiveTicketLabel}
-                  </Text>
-                  <Ionicons
-                    name="chevron-down"
-                    size={15}
-                    color={headerSelectorColor}
-                    style={{ marginLeft: 5 }}
-                  />
-                </TouchableOpacity>
-              </View>
-
-              {/* Espace gauche pour le centrage horizontal strict */}
-              <View style={{ width: 44 }} />
-
-              {/* Icônes d'actions (droite) : Corbeille (#7E8791, 20x20) + Menu ••• (#7E8791, gap: 18) */}
-              <View style={styles.headerRightActions}>
-                <TouchableOpacity
-                  onPress={() => setIsClearConfirmVisible(true)}
-                  style={styles.headerActionBtn}
-                  activeOpacity={0.7}
-                  accessibilityLabel="Vider le coupon"
-                >
-                  <TrashBinIcon
-                    size={20}
-                    color={headerIconsColor}
-                    cutoutColor={headerBg}
-                  />
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={styles.headerActionBtn}
-                  onPress={() => {
-                    setIsExpanded(false);
-                    setShow3DotsMenu(true);
-                  }}
-                  accessibilityLabel="Options du coupon"
-                  activeOpacity={0.7}
-                >
-                  <CouponMenuDotsIcon
-                    size={20}
-                    color={headerIconsColor}
-                  />
-                </TouchableOpacity>
-              </View>
-            </>
-          ) : (
-            <View style={styles.emptyHeaderContainer}>
-              <Text
-                style={[
-                  styles.emptyHeaderTitle,
-                  {
-                    color: isDark
-                      ? (currentTheme?.textPrimary || '#FFFFFF')
-                      : (currentTheme?.primary || currentTheme?.colors?.primary || '#376996'),
-                  },
-                ]}
-              >
-                Coupon
-              </Text>
-            </View>
-          )}
-        </View>
-
-        {/* ===================================================================== */}
-        {/* 2. CONTENU PRINCIPAL (SCROLLVIEW)                                     */}
-        {/* ===================================================================== */}
-        <ScrollView
-          style={{ width: '100%' }}
-          contentContainerStyle={[
-            styles.contentScrollView,
-            styles.scrollContent,
-            contentContainerStyle,
-            hasSelections && {
-              paddingBottom: isExpanded ? 460 : 145,
-            },
-          ]}
-          showsVerticalScrollIndicator={false}
-          refreshControl={createAppRefreshControl({
-            refreshing,
-            onRefresh,
-            theme: currentTheme,
-            progressViewOffset: 15,
-          })}
-        >
-          {!hasSelections ? (
-            /* ================================================================= */
-            /* ÉTAT VIDE : LES 5 CARTES D'ACTIONS (EmptyCouponActions)           */
-            /* ================================================================= */
-            <View style={{ paddingHorizontal: 12 }}>
-              <EmptyCouponActions
-                navigation={navigation}
-                userBalance={
-                  typeof userBalance === 'number'
-                    ? `${Math.round(userBalance)} F`
-                    : `${userBalance} F`
-                }
-                onDeposit={() => setShowDepositModal(true)}
-                onSearch={() => navigation.navigate('Populaire')}
-                onCombine={() => {
-                  Alert.alert(
-                    'Pari combiné du jour 🚀',
-                    'Charger le combiné exclusif boosté (Cote : 4.01) ?',
-                    [
-                      { text: 'Annuler', style: 'cancel' },
-                      { text: 'Charger', onPress: () => loadByCode('LR5CP') },
-                    ]
-                  );
-                }}
-                onCreateCoupon={() => navigation.navigate('StudioCreation')}
-                onLoadCoupon={() => setLoadSheetVisible(true)}
-              />
-            </View>
-          ) : (
-            /* ================================================================= */
-            /* ÉTAT ACTIF : BOOSTER DE COMBINÉ + CARTES DES ÉVÉNEMENTS ACTIFS     */
-            /* ================================================================= */
-            <View style={styles.activeListContainer}>
-              {currentSelections.length > 1 && !isBoosterDismissed && (
+          {/* ================================================================= */}
+          {/* 1. BARRE SUPÉRIEURE (HEADER)                                      */}
+          {/* ================================================================= */}
+          <View
+            style={[
+              styles.header,
+              {
+                backgroundColor: headerBg,
+                borderBottomWidth: isOneXBet && !oneXPalette.isDark ? StyleSheet.hairlineWidth : 0,
+                borderBottomColor: oneXPalette.cardBorder,
+                paddingTop: topSafeInset,
+                paddingHorizontal: isNarrowPhone ? 12 : isProMaxPhone ? 18 : 16,
+                height: (isNarrowPhone ? 42 : 44) + topSafeInset,
+              },
+            ]}
+          >
+            {hasSelections ? (
+              <>
                 <View
+                  style={[styles.headerCenterTitleWrap, { top: topSafeInset }]}
+                  pointerEvents="box-none"
+                >
+                  <TouchableOpacity
+                    style={styles.ticketTypeDropdown}
+                    onPress={() => {
+                      triggerLightHaptic();
+                      setShowTicketTypeMenu(true);
+                    }}
+                    activeOpacity={0.7}
+                    accessibilityLabel="Choisir le type de pari"
+                    accessibilityRole="button"
+                  >
+                    <Text
+                      style={[
+                        styles.ticketTypeDropdownText,
+                        isOneXBet && styles.oneXHeaderSelectorText,
+                        { color: headerSelectorColor },
+                      ]}
+                    >
+                      {effectiveTicketLabel}
+                    </Text>
+                    <Ionicons
+                      name="chevron-down"
+                      size={isOneXBet ? 16 : 15}
+                      color={headerSelectorColor}
+                      style={{ marginLeft: 5, marginTop: 1 }}
+                    />
+                  </TouchableOpacity>
+                </View>
+
+                <View style={{ width: 44 }} />
+
+                <View style={[styles.headerRightActions, isOneXBet && { gap: 20 }]}>
+                  <TouchableOpacity
+                    onPress={() => {
+                      triggerLightHaptic();
+                      setIsClearConfirmVisible(true);
+                    }}
+                    style={styles.headerActionBtn}
+                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                    activeOpacity={0.7}
+                    accessibilityLabel="Vider le coupon"
+                  >
+                    <TrashBinIcon
+                      size={22}
+                      color={headerIconsColor}
+                      cutoutColor={headerBg}
+                    />
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={styles.headerActionBtn}
+                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                    onPress={() => {
+                      triggerLightHaptic();
+                      setIsExpanded(false);
+                      setShow3DotsMenu(true);
+                    }}
+                    accessibilityLabel="Options du coupon"
+                    activeOpacity={0.7}
+                  >
+                    <CouponMenuDotsIcon
+                      size={22}
+                      color={headerIconsColor}
+                    />
+                  </TouchableOpacity>
+                </View>
+              </>
+            ) : (
+              <View style={styles.emptyHeaderContainer}>
+                <Text
                   style={[
-                    styles.boosterCard,
+                    styles.emptyHeaderTitle,
+                    isOneXBet && styles.oneXEmptyHeaderTitle,
                     {
-                      backgroundColor: isBlack
-                        ? currentTheme.cardBackground || '#0D0E12'
+                      color: isOneXBet
+                        ? oneXPalette.headerTitle
                         : isDark
-                        ? '#262C33'
-                        : '#FFFFFF',
-                      borderColor: boosterAccentColor,
+                          ? currentTheme?.textPrimary || '#FFFFFF'
+                          : currentTheme?.primary || currentTheme?.colors?.primary || '#376996',
                     },
                   ]}
                 >
-                  {/* Ligne 1 : ⚡ + Booster de Combiné + ⓘ | ✕ */}
-                  <View style={styles.boosterHeaderRow}>
-                    <View style={styles.boosterTitleGroup}>
-                      {/* Icône éclair plein ⚡ (15x15) */}
-                      <Svg width={15} height={15} viewBox="0 0 24 24" fill="none">
-                        <Path
-                          d="M13 2L4.5 13.5H11.5L10.5 22L19.5 10.5H12.5L13 2Z"
-                          fill={boosterAccentColor}
-                          stroke={boosterAccentColor}
-                          strokeWidth={1.2}
-                          strokeLinejoin="round"
-                        />
-                      </Svg>
-                      <Text
-                        style={[
-                          styles.boosterTitleText,
-                          { color: isDark ? '#E2E6EA' : '#1E242B' },
-                        ]}
-                      >
-                        Booster de Combiné
-                      </Text>
-                      {/* Icône info ⓘ (#7E8791, 15x15) */}
+                  {t('coupon.title')}
+                </Text>
+              </View>
+            )}
+          </View>
+
+          {/* ================================================================= */}
+          {/* 2. CONTENU PRINCIPAL (SCROLLVIEW)                                 */}
+          {/* ================================================================= */}
+          <ScrollView
+            style={{ flex: 1, width: '100%' }}
+            contentContainerStyle={[
+              styles.contentScrollView,
+              styles.scrollContent,
+              contentContainerStyle,
+              hasSelections && {
+                paddingBottom: isOneXBet ? 18 : isExpanded ? 460 : 145,
+              },
+            ]}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            refreshControl={createAppRefreshControl({
+              refreshing,
+              onRefresh,
+              theme: currentTheme,
+              progressViewOffset: 15,
+            })}
+          >
+            {!hasSelections ? (
+              <View style={{ paddingHorizontal: horizontalPadding }}>
+                <EmptyCouponActions
+                  navigation={navigation}
+                  numericBalance={userBalance}
+                  userBalance={
+                    typeof userBalance === 'number'
+                      ? `${Math.round(userBalance)} F`
+                      : `${userBalance} F`
+                  }
+                  onDeposit={() => setShowDepositModal(true)}
+                  onSearch={() => {
+                    if (isOneXBet) {
+                      setShowEventSearchSheet(true);
+                    } else {
+                      navigation.navigate('Populaire');
+                    }
+                  }}
+                  onCombine={() => {
+                    if (isOneXBet) {
+                      setShowDailyComboSheet(true);
+                    } else {
+                      Alert.alert(
+                        'Pari combiné du jour 🚀',
+                        'Charger le combiné exclusif boosté (Cote : 4.01) ?',
+                        [
+                          { text: 'Annuler', style: 'cancel' },
+                          { text: 'Charger', onPress: () => loadByCode('LR5CP') },
+                        ]
+                      );
+                    }
+                  }}
+                  onCreateCoupon={() => navigation.navigate('StudioCreation')}
+                  onLoadCoupon={() => setLoadSheetVisible(true)}
+                />
+              </View>
+            ) : (
+              <View
+                style={[
+                  styles.activeListContainer,
+                  isOneXBet && { paddingTop: 10 },
+                ]}
+              >
+                {/* Booster de Combiné : uniquement sur thèmes non-1xBet */}
+                {!isOneXBet && currentSelections.length > 1 && !isBoosterDismissed && (
+                  <View
+                    style={[
+                      styles.boosterCard,
+                      {
+                        backgroundColor: isBlack
+                          ? currentTheme.cardBackground || '#0D0E12'
+                          : isDark
+                            ? '#262C33'
+                            : '#FFFFFF',
+                        borderColor: boosterAccentColor,
+                      },
+                    ]}
+                  >
+                    <View style={styles.boosterHeaderRow}>
+                      <View style={styles.boosterTitleGroup}>
+                        <Svg width={15} height={15} viewBox="0 0 24 24" fill="none">
+                          <Path
+                            d="M13 2L4.5 13.5H11.5L10.5 22L19.5 10.5H12.5L13 2Z"
+                            fill={boosterAccentColor}
+                            stroke={boosterAccentColor}
+                            strokeWidth={1.2}
+                            strokeLinejoin="round"
+                          />
+                        </Svg>
+                        <Text
+                          style={[
+                            styles.boosterTitleText,
+                            { color: isDark ? '#E2E6EA' : '#1E242B' },
+                          ]}
+                        >
+                          Booster de Combiné
+                        </Text>
+                        <TouchableOpacity
+                          activeOpacity={0.7}
+                          onPress={() =>
+                            Alert.alert(
+                              'Booster de Combiné',
+                              'Ajoutez au moins 4 sélections avec une cote supérieure ou égale à 1.2 pour recevoir un bonus sur la cote totale de votre combiné.'
+                            )
+                          }
+                          style={{ marginLeft: 6 }}
+                        >
+                          <Svg width={15} height={15} viewBox="0 0 24 24" fill="none">
+                            <Circle
+                              cx="12"
+                              cy="12"
+                              r="9.5"
+                              stroke="#7E8791"
+                              strokeWidth={1.8}
+                            />
+                            <Path
+                              d="M12 11V16.5"
+                              stroke="#7E8791"
+                              strokeWidth={1.8}
+                              strokeLinecap="round"
+                            />
+                            <Circle cx="12" cy="7.8" r="1.1" fill="#7E8791" />
+                          </Svg>
+                        </TouchableOpacity>
+                      </View>
+
                       <TouchableOpacity
                         activeOpacity={0.7}
-                        onPress={() =>
-                          Alert.alert(
-                            'Booster de Combiné',
-                            'Ajoutez au moins 4 sélections avec une cote supérieure ou égale à 1.2 pour recevoir un bonus sur la cote totale de votre combiné.'
-                          )
-                        }
-                        style={{ marginLeft: 6 }}
+                        onPress={() => setIsBoosterDismissed(true)}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                       >
-                        <Svg width={15} height={15} viewBox="0 0 24 24" fill="none">
-                          <Circle
-                            cx="12"
-                            cy="12"
-                            r="9.5"
-                            stroke="#7E8791"
-                            strokeWidth={1.8}
-                          />
+                        <Svg width={14} height={14} viewBox="0 0 24 24" fill="none">
                           <Path
-                            d="M12 11V16.5"
-                            stroke="#7E8791"
-                            strokeWidth={1.8}
+                            d="M5 5L19 19M19 5L5 19"
+                            stroke={boosterAccentColor}
+                            strokeWidth={2.2}
                             strokeLinecap="round"
                           />
-                          <Circle cx="12" cy="7.8" r="1.1" fill="#7E8791" />
                         </Svg>
                       </TouchableOpacity>
                     </View>
 
-                    {/* Bouton croix ✕ en #D89228 (14x14) */}
-                    <TouchableOpacity
-                      activeOpacity={0.7}
-                      onPress={() => setIsBoosterDismissed(true)}
-                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                    >
-                      <Svg width={14} height={14} viewBox="0 0 24 24" fill="none">
-                        <Path
-                          d="M5 5L19 19M19 5L5 19"
-                          stroke={boosterAccentColor}
-                          strokeWidth={2.2}
-                          strokeLinecap="round"
-                        />
-                      </Svg>
-                    </TouchableOpacity>
-                  </View>
-
-                  {/* Ligne 2 : Cas A (Bonus non encore atteint) vs Cas B (Bonus actif) */}
-                  {neededForBoosterBonus > 0 ? (
-                    <Text style={styles.boosterBodyText}>
-                      Ajoutez plus de sélections avec une cote supérieure ou égale à 1.2 pour bénéficier du bonus. Nombre de sélections que vous devez ajouter : {neededForBoosterBonus}
-                    </Text>
-                  ) : (
-                    <View style={styles.boosterActiveOddsRow}>
-                      <Text style={styles.boosterActiveLabel}>Cote</Text>
-                      <Text
-                        style={[
-                          styles.boosterActiveValue,
-                          { color: isDark ? '#FFFFFF' : '#1E242B' },
-                        ]}
-                      >
-                        1.03
+                    {neededForBoosterBonus > 0 ? (
+                      <Text style={styles.boosterBodyText}>
+                        Ajoutez plus de sélections avec une cote supérieure ou égale à 1.2 pour bénéficier du bonus. Nombre de sélections que vous devez ajouter : {neededForBoosterBonus}
                       </Text>
-                    </View>
-                  )}
-                </View>
-              )}
+                    ) : (
+                      <View style={styles.boosterActiveOddsRow}>
+                        <Text style={styles.boosterActiveLabel}>Cote</Text>
+                        <Text
+                          style={[
+                            styles.boosterActiveValue,
+                            { color: isDark ? '#FFFFFF' : '#1E242B' },
+                          ]}
+                        >
+                          1.03
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+                )}
 
-              {currentSelections.map((event) => {
-                const liveInfo = liveEventOdds[event.id];
-                return (
-                  <EventCard
-                    key={event.id}
-                    event={event}
-                    liveOdd={liveInfo?.odd}
-                    oddTrend={liveInfo?.trend || 'stable'}
-                    onRemove={removeEvent}
-                    theme={currentTheme}
-                  />
-                );
-              })}
-            </View>
+                {currentSelections.map((event) => {
+                  const liveInfo = liveEventOdds[event.id];
+                  return (
+                    <EventCard
+                      key={event.id}
+                      event={event}
+                      liveOdd={liveInfo?.odd}
+                      oddTrend={liveInfo?.trend || 'stable'}
+                      onRemove={handleRemoveEvent}
+                      theme={currentTheme}
+                    />
+                  );
+                })}
+              </View>
+            )}
+          </ScrollView>
+
+          {/* Toast flottant de retour visuel (Undo suppression / Succès / Erreur) sur 1xBet */}
+          {isOneXBet && toast && (
+            <Animated.View
+              style={[
+                styles.toastContainer,
+                {
+                  opacity: toastOpacity,
+                  backgroundColor:
+                    toast.tone === 'error'
+                      ? oneXPalette.accentRed
+                      : toast.tone === 'success'
+                        ? oneXPalette.accentGreen
+                        : oneXPalette.toastBg,
+                },
+              ]}
+            >
+              <Text style={[styles.toastText, { color: oneXPalette.toastText }]} numberOfLines={2}>
+                {toast.message}
+              </Text>
+              {toast.actionLabel && toast.onAction ? (
+                <TouchableOpacity
+                  onPress={toast.onAction}
+                  activeOpacity={0.75}
+                  style={styles.toastActionBtn}
+                >
+                  <Text style={styles.toastActionText}>{toast.actionLabel}</Text>
+                </TouchableOpacity>
+              ) : null}
+            </Animated.View>
           )}
-        </ScrollView>
 
-        {/* ===================================================================== */}
-        {/* 3. PANNEAU DE MISE INFERIEUR (BetBottomSheet AMOVIBLE)                */}
-        {/* ===================================================================== */}
-        {hasSelections && (
-          <BetBottomSheet
-            eventsCount={currentSelections.length}
-            totalOdds={totalOddsDisplay}
-            stake={stake}
-            onStakeChange={setStake}
-            userBalance={userBalance}
-            potentialPayout={effectivePotentialPayout}
-            isExpanded={isExpanded}
-            onToggleExpand={() => setIsExpanded(!isExpanded)}
-            onPlaceBet={handleConfirmBet}
-            onOpenDeposit={() => setShowDepositModal(true)}
-            betTab={betTab}
-            onBetTabChange={setBetTab}
-            promoCode={promoCodeInput}
-            onPromoCodeChange={setPromoCodeInput}
-            oddsPolicy={oddsPolicy}
-            onOddsPolicyChange={setOddsPolicy}
-            oddsTrend={totalOddsTrend}
-            previousTotalOdds={previousTotalOddsStr}
-            theme={currentTheme}
-          />
-        )}
-      </View>
+          {/* ================================================================= */}
+          {/* 3. PANNEAU DE MISE INFÉRIEUR (BetBottomSheet AMOVIBLE)            */}
+          {/* ================================================================= */}
+          {hasSelections && (
+            <BetBottomSheet
+              eventsCount={currentSelections.length}
+              totalOdds={totalOddsDisplay}
+              stake={stake}
+              onStakeChange={setStake}
+              userBalance={userBalance}
+              potentialPayout={effectivePotentialPayout}
+              isExpanded={isExpanded}
+              onToggleExpand={() => setIsExpanded(!isExpanded)}
+              onPlaceBet={handleConfirmBet}
+              onInstantBet={handleInstantBet}
+              onOpenDeposit={() => setShowDepositModal(true)}
+              onOpenOddsSettings={() => setShowOddsPolicySheet(true)}
+              onOpenAdvancebet={() => setShowAdvancebetModal(true)}
+              betTab={betTab}
+              onBetTabChange={setBetTab}
+              promoCode={promoCodeInput}
+              onPromoCodeChange={setPromoCodeInput}
+              referenceOdd={referenceOddInput}
+              onReferenceOddChange={setReferenceOddInput}
+              oddsPolicy={oddsPolicy}
+              onOddsPolicyChange={setOddsPolicy}
+              oddsTrend={totalOddsTrend}
+              previousTotalOdds={previousTotalOddsStr}
+              isPlacingBet={isPlacingBet}
+              betError={betError}
+              theme={currentTheme}
+            />
+          )}
+        </View>
+      </KeyboardAvoidingView>
 
       {/* ===================================================================== */}
-      {/* 4. MODALE DROPDOWN : TYPE DE TICKET (Pari simple / Combiné / Système) */}
+      {/* 4. MODALE TYPE DE TICKET (1xBet Bottom Sheet / Autres Dropdown)       */}
       {/* ===================================================================== */}
       <Modal
         visible={showTicketTypeMenu}
         transparent
-        animationType="fade"
+        animationType={isOneXBet ? 'slide' : 'fade'}
         onRequestClose={() => setShowTicketTypeMenu(false)}
+        statusBarTranslucent
       >
-        <TouchableOpacity
-          style={styles.modalBackdrop}
-          activeOpacity={1}
-          onPress={() => setShowTicketTypeMenu(false)}
-        >
-          <View
-            style={[
-              styles.dropdownMenuCard,
-              {
-                backgroundColor: currentTheme.cardBackground || theme.cardBackground,
-                borderColor: currentTheme.border || theme.border,
-              },
-            ]}
+        {isOneXBet ? (
+          <Pressable
+            style={[styles.oneXSheetBackdrop, { backgroundColor: oneXPalette.backdrop }]}
+            onPress={() => setShowTicketTypeMenu(false)}
           >
-            <Text style={[styles.dropdownHeaderTitle, { color: textSecondary }]}>
-              TYPE DE TICKET
-            </Text>
+            <Pressable
+              style={[
+                styles.oneXTicketSheet,
+                modalSheetStyle,
+                {
+                  backgroundColor: oneXPalette.sheetBodyBg,
+                  paddingBottom: Math.max(20, bottomSafeInset + 14),
+                },
+              ]}
+              onPress={(e) => e.stopPropagation()}
+            >
+              <View style={styles.oneXHandleWrap}>
+                <View style={[styles.oneXHandle, { backgroundColor: oneXPalette.sheetHandle }]} />
+              </View>
+              <Text style={[styles.oneXTicketSheetTitle, { color: oneXPalette.textPrimary }]}>
+                {t('coupon.betTypeTitle')}
+              </Text>
 
-            {(['Simple', 'Combiné', 'Système'] as const).map((type) => {
-              const isSelected = ticketType === type;
-              const label = type === 'Simple' ? 'Pari simple' : type;
-              const subtitle =
-                type === 'Simple'
-                  ? 'Pari portant sur un événement unique'
-                  : type === 'Combiné'
-                    ? 'Plusieurs sélections dépendantes'
-                    : 'Combinaisons multiples de sélections';
+              {(['Simple', 'Combiné', 'Système'] as const).map((type) => {
+                const isSelected = effectiveTicketType === type;
+                const isDisabled =
+                  (type === 'Combiné' && currentSelections.length < 2) ||
+                  (type === 'Système' && currentSelections.length < 3);
+                const label = translateType(type);
+                const subtitle =
+                  type === 'Simple'
+                    ? 'Pari sur une seule sélection'
+                    : type === 'Combiné'
+                      ? currentSelections.length < 2
+                        ? 'Ajoutez au moins 2 événements'
+                        : 'Toutes les sélections doivent gagner'
+                      : currentSelections.length < 3
+                        ? 'Ajoutez au moins 3 événements'
+                        : 'Combinaisons multiples (Système 2/N)';
 
-              return (
-                <TouchableOpacity
-                  key={type}
-                  style={[
-                    styles.dropdownMenuItem,
-                    isSelected && {
-                      backgroundColor: currentTheme.primarySoft || (isDark ? '#2A2E39' : '#EFF6FF'),
-                    },
-                  ]}
-                  onPress={() => {
-                    setTicketType(type);
-                    setShowTicketTypeMenu(false);
-                  }}
-                  activeOpacity={0.7}
-                >
-                  <View style={{ flex: 1 }}>
-                    <Text
+                return (
+                  <TouchableOpacity
+                    key={type}
+                    disabled={isDisabled}
+                    style={[
+                      styles.oneXTicketRow,
+                      {
+                        backgroundColor: isSelected
+                          ? oneXPalette.softBlueBg
+                          : oneXPalette.recessedBg,
+                        borderColor: isSelected ? oneXPalette.primaryBlue : 'transparent',
+                        opacity: isDisabled ? 0.52 : 1,
+                      },
+                    ]}
+                    onPress={() => {
+                      triggerLightHaptic();
+                      setTicketType(type);
+                      setShowTicketTypeMenu(false);
+                    }}
+                    activeOpacity={0.78}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text
+                        style={[
+                          styles.oneXTicketRowTitle,
+                          {
+                            color: isSelected
+                              ? oneXPalette.primaryBlue
+                              : oneXPalette.textPrimary,
+                          },
+                        ]}
+                      >
+                        {label}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.oneXTicketRowSub,
+                          { color: oneXPalette.textSecondary },
+                        ]}
+                      >
+                        {subtitle}
+                      </Text>
+                    </View>
+                    <View
                       style={[
-                        styles.dropdownItemTitle,
-                        { color: isSelected ? currentTheme.primary : textPrimary },
-                        isSelected && { fontWeight: '700' },
+                        styles.oneXRadioOuter,
+                        {
+                          borderColor: isSelected
+                            ? oneXPalette.primaryBlue
+                            : oneXPalette.textMuted,
+                        },
                       ]}
                     >
-                      {label}
-                    </Text>
-                    <Text style={[styles.dropdownItemSubtitle, { color: textSecondary }]}>
-                      {subtitle}
-                    </Text>
-                  </View>
-                  {isSelected && (
-                    <Ionicons
-                      name="checkmark-circle"
-                      size={20}
-                      color={currentTheme.primary}
-                    />
-                  )}
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        </TouchableOpacity>
+                      {isSelected && (
+                        <View
+                          style={[
+                            styles.oneXRadioInner,
+                            { backgroundColor: oneXPalette.primaryBlue },
+                          ]}
+                        />
+                      )}
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
+            </Pressable>
+          </Pressable>
+        ) : (
+          <TouchableOpacity
+            style={styles.modalBackdrop}
+            activeOpacity={1}
+            onPress={() => setShowTicketTypeMenu(false)}
+          >
+            <View
+              style={[
+                styles.dropdownMenuCard,
+                {
+                  backgroundColor: currentTheme.cardBackground || theme.cardBackground,
+                  borderColor: currentTheme.border || theme.border,
+                },
+              ]}
+            >
+              <Text style={[styles.dropdownHeaderTitle, { color: textSecondary }]}>
+                {t('coupon.betTypeTitle').toUpperCase()}
+              </Text>
+
+              {(['Simple', 'Combiné', 'Système'] as const).map((type) => {
+                const isSelected = ticketType === type;
+                const label = type === 'Simple' ? 'Pari simple' : type;
+                const subtitle =
+                  type === 'Simple'
+                    ? 'Pari portant sur un événement unique'
+                    : type === 'Combiné'
+                      ? 'Plusieurs sélections dépendantes'
+                      : 'Combinaisons multiples de sélections';
+
+                return (
+                  <TouchableOpacity
+                    key={type}
+                    style={[
+                      styles.dropdownMenuItem,
+                      isSelected && {
+                        backgroundColor:
+                          currentTheme.primarySoft || (isDark ? '#2A2E39' : '#EFF6FF'),
+                      },
+                    ]}
+                    onPress={() => {
+                      setTicketType(type);
+                      setShowTicketTypeMenu(false);
+                    }}
+                    activeOpacity={0.7}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text
+                        style={[
+                          styles.dropdownItemTitle,
+                          { color: isSelected ? currentTheme.primary : textPrimary },
+                          isSelected && { fontWeight: '700' },
+                        ]}
+                      >
+                        {label}
+                      </Text>
+                      <Text style={[styles.dropdownItemSubtitle, { color: textSecondary }]}>
+                        {subtitle}
+                      </Text>
+                    </View>
+                    {isSelected && (
+                      <Ionicons
+                        name="checkmark-circle"
+                        size={20}
+                        color={currentTheme.primary}
+                      />
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </TouchableOpacity>
+        )}
       </Modal>
 
       {/* ===================================================================== */}
@@ -802,114 +1292,123 @@ export default function CouponScreen({ navigation }: any) {
         onLoadCoupon={() => setLoadSheetVisible(true)}
         onCreateCoupon={() => navigation.navigate('StudioCreation')}
         onShareCoupon={handleShareCoupon}
+        theme={currentTheme}
       />
 
       {/* ===================================================================== */}
-      {/* 6. MODALE RECHARGER LE COMPTE (`showDepositModal`)                     */}
+      {/* 6. MODALE MODIFIER LE SOLDE (Ajouter / Réduire / Fixer)               */}
       {/* ===================================================================== */}
-      <Modal
-        visible={showDepositModal}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setShowDepositModal(false)}
-      >
-        <View style={styles.modalBackdrop}>
-          <View
-            style={[
-              styles.depositCard,
-              {
-                backgroundColor: currentTheme.cardBackground || headerBg,
-                borderColor: currentTheme.border || screenBg,
-              },
-            ]}
-          >
-            <View style={styles.sheetHeaderRow}>
-              <Text style={[styles.sheetHeaderTitle, { color: textPrimary }]}>
-                Recharger le compte
-              </Text>
-              <TouchableOpacity onPress={() => setShowDepositModal(false)}>
-                <Ionicons name="close" size={22} color="#64748B" />
-              </TouchableOpacity>
-            </View>
-
-            <Text style={[styles.tabSectionHint, { color: textSecondary }]}>
-              Solde actuel :{' '}
-              <Text style={{ fontWeight: '700', color: currentTheme.primary }}>
-                {userBalance.toLocaleString('fr-FR')} ₣
-              </Text>
-            </Text>
-
-            <View style={styles.quickStakePillRow}>
-              {['50000', '100000', '500000'].map((amt) => (
-                <TouchableOpacity
-                  key={amt}
-                  style={[
-                    styles.quickStakePill,
-                    depositAmount === amt && {
-                      borderColor: currentTheme.primary,
-                      backgroundColor: currentTheme.primarySoft || (isDark ? '#2A2E39' : '#EFF6FF'),
-                    },
-                  ]}
-                  onPress={() => setDepositAmount(amt)}
-                >
-                  <Text
-                    style={[
-                      styles.quickStakePillText,
-                      depositAmount === amt && {
-                        color: currentTheme.primary,
-                        fontWeight: '700',
-                      },
-                    ]}
-                  >
-                    {parseInt(amt, 10).toLocaleString('fr-FR')} ₣
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-
-            <TextInput
-              style={[
-                styles.stakeInputContainer,
-                styles.promoTextInput,
-                {
-                  backgroundColor: isDark ? currentTheme.background : '#F8FAFC',
-                  borderColor: currentTheme.border || theme.border,
-                  color: textPrimary,
-                  marginTop: 10,
-                },
-              ]}
-              placeholder="Montant en ₣"
-              placeholderTextColor="#94A3B8"
-              value={depositAmount}
-              onChangeText={setDepositAmount}
-              keyboardType="numeric"
-            />
-
-            <View style={styles.depositBtnRow}>
-              <TouchableOpacity
-                style={[styles.depositCancelBtn, { borderColor: currentTheme.border || theme.border }]}
-                onPress={() => setShowDepositModal(false)}
-                activeOpacity={0.7}
-              >
-                <Text style={[styles.depositCancelText, { color: textSecondary }]}>
-                  Annuler
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[styles.depositSubmitBtn, { backgroundColor: currentTheme.primary }]}
-                onPress={handleDeposit}
-                activeOpacity={0.85}
-              >
-                <Text style={styles.depositSubmitText}>Recharger</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
+      {isOneXBet ? (
+        <DepositBottomSheet
+          visible={showDepositModal}
+          currentBalance={userBalance}
+          onClose={() => setShowDepositModal(false)}
+          onDeposit={handleDepositOneX}
+          onWithdraw={handleWithdrawOneX}
+          onSetBalance={handleSetBalanceOneX}
+        />
+      ) : (
+        <BalanceEditorModal
+          visible={showDepositModal}
+          currentBalance={userBalance}
+          onClose={() => setShowDepositModal(false)}
+          onAdd={(val) => {
+            deposit(val);
+            Alert.alert('Solde augmenté', `Votre solde a été crédité de +${val.toLocaleString('fr-FR')} ₣.`);
+          }}
+          onSubtract={(val) => {
+            withdraw(val);
+            Alert.alert('Solde réduit', `Votre solde a été réduit de −${val.toLocaleString('fr-FR')} ₣.`);
+          }}
+          onSetBalance={(val) => {
+            setBalance(val);
+            Alert.alert('Solde mis à jour', `Votre nouveau solde est de ${val.toLocaleString('fr-FR')} ₣.`);
+          }}
+        />
+      )}
 
       {/* ===================================================================== */}
-      {/* 8. RENDER UNIQUE - MODALE DE SAUVEGARDE DE COUPON                      */}
+      {/* 7. MODALE DE SUCCÈS DE PARI 1xBet (« Pari placé avec succès ! »)      */}
+      {/* ===================================================================== */}
+      {isOneXBet && (
+        <BetSuccessBottomSheet
+          visible={showBetSuccessSheet}
+          coupon={placedSuccessCoupon}
+          onClose={() => setShowBetSuccessSheet(false)}
+          onGoToHistory={(coupon) => {
+            setShowBetSuccessSheet(false);
+            if (coupon?.id) {
+              navigation.navigate('Historique');
+            } else {
+              navigation.navigate('Historique');
+            }
+          }}
+          onShared={(msg) => showToast({ message: msg, tone: 'success' })}
+        />
+      )}
+
+      {/* ===================================================================== */}
+      {/* 8. MODALES HELPERS 1xBET (Politique cote, Advancebet, Combiné, Search) */}
+      {/* ===================================================================== */}
+      {isOneXBet && (
+        <>
+          <OddsPolicyBottomSheet
+            visible={showOddsPolicySheet}
+            policy={oddsPolicy}
+            onSelect={(p) => {
+              setOddsPolicy(p);
+              showToast({ message: 'Préférence de changement de cote enregistrée.' });
+            }}
+            onClose={() => setShowOddsPolicySheet(false)}
+          />
+
+          <AdvancebetInfoModal
+            visible={showAdvancebetModal}
+            availableAmount={advancebetAvailable}
+            pendingCount={pendingBetsCount}
+            onClose={() => setShowAdvancebetModal(false)}
+          />
+
+          <DailyComboBottomSheet
+            visible={showDailyComboSheet}
+            onClose={() => setShowDailyComboSheet(false)}
+            onLoadCombo={(events) => {
+              const res = loadDailyAccumulator(events);
+              showToast({
+                message: `Combiné du jour ajouté (${res.count} événements · cote ${formatCleanOdds(res.totalOdds)})`,
+                tone: 'success',
+              });
+            }}
+          />
+
+          <EventSearchBottomSheet
+            visible={showEventSearchSheet}
+            onClose={() => setShowEventSearchSheet(false)}
+            onAddEvent={(ev) => {
+              addEvent(ev);
+              showToast({
+                message: `${ev.homeTeam.name} vs ${ev.awayTeam.name} ajouté au coupon`,
+              });
+            }}
+            activeEventIds={activeEventIds}
+          />
+
+          <OddsChangedConfirmModal
+            visible={Boolean(pendingOddsConfirm)}
+            previousOdds={pendingOddsConfirm?.previousOdds || ''}
+            currentOdds={pendingOddsConfirm?.currentOdds || ''}
+            onCancel={() => setPendingOddsConfirm(null)}
+            onConfirm={() => {
+              const override = pendingOddsConfirm?.stakeOverride;
+              setPendingOddsConfirm(null);
+              executePlaceBet(override);
+            }}
+          />
+        </>
+      )}
+
+      {/* ===================================================================== */}
+      {/* 9. MODALES SAUVEGARDE / SUPPRESSION / CHARGEMENT                      */}
       {/* ===================================================================== */}
       <SaveCouponModal
         visible={isSaveModalVisible}
@@ -926,9 +1425,6 @@ export default function CouponScreen({ navigation }: any) {
         }}
       />
 
-      {/* ===================================================================== */}
-      {/* 9. MODALE DE CHARGEMENT DE COUPON (LoadCouponModal)                   */}
-      {/* ===================================================================== */}
       <LoadCouponModal
         visible={isLoadSheetVisible}
         onClose={() => setLoadSheetVisible(false)}
@@ -940,17 +1436,14 @@ export default function CouponScreen({ navigation }: any) {
 
 export { CouponScreen };
 
-// -----------------------------------------------------------------------------
-// STYLES PIXEL-PERFECT
-// -----------------------------------------------------------------------------
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
   },
   mainContainer: {
     flex: 1,
-    width: '100%',          // 100% de la largeur disponible
-    height: '100%',         // 100% de la hauteur disponible
+    width: '100%',
+    height: '100%',
     paddingHorizontal: 0,
     justifyContent: 'space-between',
   },
@@ -958,9 +1451,6 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     width: '100%',
     paddingBottom: 24,
-  },
-  container: {
-    flex: 1,
   },
   header: {
     height: 52,
@@ -987,6 +1477,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   ticketTypeDropdownText: {
+    fontSize: 16,
+    fontWeight: '500',
+    letterSpacing: -0.2,
+  },
+  oneXHeaderSelectorText: {
+    fontFamily: ONEXBET_FONT_FAMILY,
     fontSize: 16.5,
     fontWeight: '500',
     letterSpacing: -0.2,
@@ -1007,21 +1503,54 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  emptyHeaderWrap: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   emptyHeaderTitle: {
-    fontSize: 19,
-    fontWeight: '700',
-    letterSpacing: -0.2,
+    fontSize: 16.5,
+    fontWeight: '500',
+    letterSpacing: -0.15,
+  },
+  oneXEmptyHeaderTitle: {
+    fontFamily: ONEXBET_FONT_FAMILY,
+    fontSize: 16.5,
+    fontWeight: '500',
+    letterSpacing: -0.15,
   },
   scrollContent: {
     paddingBottom: 24,
   },
   activeListContainer: {
     paddingTop: 4,
+  },
+  toastContainer: {
+    marginHorizontal: 12,
+    marginBottom: 8,
+    borderRadius: 12,
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.16,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  toastText: {
+    flex: 1,
+    fontSize: 13.5,
+    fontWeight: '500',
+  },
+  toastActionBtn: {
+    marginLeft: 12,
+    paddingVertical: 4,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+  },
+  toastActionText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
   },
   boosterCard: {
     borderWidth: 1.2,
@@ -1074,70 +1603,62 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontWeight: '700',
   },
-
-  /* Empty State */
-  emptyContainer: {
-    paddingTop: 14,
+  oneXSheetBackdrop: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    alignItems: 'center',
   },
-  noticeContainer: {
-    marginBottom: 16,
+  oneXTicketSheet: {
+    width: '100%',
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    paddingHorizontal: 18,
+    paddingTop: 10,
   },
-  noticeTitle: {
+  oneXHandleWrap: {
+    alignItems: 'center',
+    paddingBottom: 12,
+  },
+  oneXHandle: {
+    width: 38,
+    height: 4,
+    borderRadius: 2,
+  },
+  oneXTicketSheetTitle: {
     fontSize: 18,
     fontWeight: '700',
-    marginBottom: 4,
-    letterSpacing: -0.3,
+    textAlign: 'center',
+    marginBottom: 14,
   },
-  noticeSubtitle: {
-    fontSize: 13,
-    color: '#94A3B8',
-    lineHeight: 18,
-  },
-  cardStack: {
-    gap: 10,
-  },
-  actionCard: {
+  oneXTicketRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 14,
-    paddingHorizontal: 14,
+    padding: 14,
     borderRadius: 14,
-    borderWidth: 1,
+    borderWidth: 1.5,
+    marginBottom: 8,
   },
-  iconBadge: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 14,
-  },
-  cardTextWrap: {
-    flex: 1,
-  },
-  cardTitle: {
-    fontSize: 14.5,
-    fontWeight: '700',
+  oneXTicketRowTitle: {
+    fontSize: 15,
+    fontWeight: '600',
     marginBottom: 2,
   },
-  cardSubtitle: {
-    fontSize: 12,
-    color: '#94A3B8',
+  oneXTicketRowSub: {
+    fontSize: 12.5,
   },
-  boldSubtitle: {
-    fontWeight: '700',
-    color: '#D97706',
+  oneXRadioOuter: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 12,
   },
-
-  /* Modal & Sheet Common */
-  sheetBackdrop: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(0, 0, 0, 0.45)',
-    zIndex: 15,
+  oneXRadioInner: {
+    width: 11,
+    height: 11,
+    borderRadius: 5.5,
   },
   modalBackdrop: {
     flex: 1,
@@ -1187,26 +1708,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 2,
   },
-  sheetContent: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: 28,
-    borderTopWidth: 1,
-  },
-  sheetHandle: {
-    width: 38,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: '#CBD5E1',
-    alignSelf: 'center',
-    marginBottom: 14,
-  },
   sheetHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1215,46 +1716,6 @@ const styles = StyleSheet.create({
   },
   sheetHeaderTitle: {
     fontSize: 16.5,
-    fontWeight: '700',
-  },
-  sheetActionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 13,
-    borderBottomWidth: 1,
-  },
-  sheetActionIconWrap: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 14,
-  },
-  sheetActionTextWrap: {
-    flex: 1,
-  },
-  sheetActionTitle: {
-    fontSize: 14.5,
-    fontWeight: '700',
-    marginBottom: 2,
-  },
-  sheetActionSubtitle: {
-    fontSize: 12,
-  },
-  quickTagsRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginVertical: 12,
-  },
-  quickTagBadge: {
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    borderRadius: 8,
-    borderWidth: 1,
-  },
-  quickTagText: {
-    fontSize: 12,
     fontWeight: '700',
   },
   tabSectionHint: {
@@ -1273,20 +1734,6 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     borderWidth: 1,
     paddingHorizontal: 12,
-  },
-  greenPariBtnFull: {
-    backgroundColor: '#34A853',
-    borderRadius: 12,
-    paddingVertical: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 14,
-  },
-  greenPariBtnText: {
-    color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '700',
   },
   depositCard: {
     width: '100%',

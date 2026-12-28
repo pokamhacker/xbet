@@ -17,7 +17,7 @@ import {
   getScreenBgColor,
   getStatusBarStyleForTheme,
 } from '../theme/themes';
-import { getTopSafeInset, useSyncTopSafeAreaColor } from '../utils/systemTopBar';
+import { getTopSafeInset, useSyncTopSafeAreaColor, useSyncModalTopSafeArea } from '../utils/systemTopBar';
 import { useResponsive } from '../utils/responsive';
 import { Ionicons } from '@expo/vector-icons';
 import Svg, { Path, Rect, Circle } from 'react-native-svg';
@@ -30,7 +30,24 @@ import { useNavigation } from '@react-navigation/native';
 import { useBetStore, isLegacyDefaultCoupon } from '../store/useBetStore';
 import { useCouponStore } from '../store/couponStore';
 import { useThemeStore } from '../stores/themeStore';
-import { BetSlip, MatchEvent } from '../types/bet';
+import { useTranslation } from '../store/languageStore';
+import { BetSlip, MatchEvent, YahtzeeRoundResult, IndianPokerRoundResult } from '../types/bet';
+import {
+  isYahtzeeEvent,
+  generateYahtzeeDrawForPrediction,
+  normalizeYahtzeePredictionLabel,
+} from '../utils/yahtzeeEngine';
+import {
+  isIndianPokerEvent,
+  isIndianPokerCouponOnly,
+  generateIndianPokerDrawForPrediction,
+  normalizeIndianPokerPredictionLabel,
+} from '../utils/indianPokerEngine';
+import {
+  YahtzeeDiceIcon,
+  YahtzeePlayerAvatar,
+} from '../components/yahtzee/YahtzeeIcons';
+import { IndianPokerChipIcon } from '../components/indianpoker/IndianPokerIcons';
 import { resolveMatchNavigationTarget } from '../data/mockData';
 import { resolveTeamLogo } from '../data/sportsCatalog';
 import { footballLogoRegistry } from '../services/footballLogoRegistry';
@@ -147,6 +164,8 @@ export interface BetDetailEvent {
   isOutright?: boolean;
   outrightTitle?: string;
   isPoker?: boolean;
+  isYahtzee?: boolean;
+  isIndianPoker?: boolean;
   isFifa?: boolean;
   isBonus?: boolean;
   isLive?: boolean;
@@ -155,6 +174,8 @@ export interface BetDetailEvent {
   badge?: string;
   roundCode?: string;
   drawNumber?: string;
+  yahtzeeResult?: YahtzeeRoundResult;
+  indianPokerResult?: IndianPokerRoundResult;
   pokerDraw?: {
     board?: string;
     hands?: Array<{ id: number; cards: string }>;
@@ -214,8 +235,13 @@ export default function TicketDetailsScreen({
   const nav = useNavigation<any>();
   const navigation = propNavigation || nav;
   const insets = useSafeAreaInsets();
-  const { contentContainerStyle, modalSheetStyle } = useResponsive();
+  const {
+    contentContainerStyle,
+    modalSheetStyle,
+    bottomTabBarHeight,
+  } = useResponsive();
   const { currentTheme } = useThemeStore();
+  const { t, translateStatus, translateType } = useTranslation();
   const isDark = Boolean(currentTheme?.isDark);
 
   const {
@@ -290,6 +316,7 @@ export default function TicketDetailsScreen({
   const isBlack = themeNameLower.includes('black');
   const is1xBetTheme =
     themeNameLower === '1xbet' || themeNameLower.startsWith('1xbet');
+  const isOneXBetDark = is1xBetTheme && isDark && !isBlack;
 
   // Couleurs dynamiques des statuts et badges adaptées à chaque thème
   const primaryActionColor = isDark
@@ -320,7 +347,7 @@ export default function TicketDetailsScreen({
         : accepteColor;
   const liveBadgeBg = isMelbet
     ? (isDark ? '#F83B37' : '#EF4444')
-    : (currentTheme?.colors?.accentRed || currentTheme?.status?.perdu || '#E53935');
+    : '#F7413A';
   const leagueBadgeBg = isMelbet
     ? '#527BFF'
     : (currentTheme?.primary || '#4A84C4');
@@ -342,21 +369,34 @@ export default function TicketDetailsScreen({
       : (currentTheme?.textSecondary || '#818B9B')
     : (currentTheme?.primary || currentTheme?.textSecondary || '#4A84C4');
 
+  // Détection par type global (pour l'avatar d'un ticket Simple uniquement — un Combiné mixte affiche toujours l'icône Combiné)
+  const isIndianPokerCoupon = isIndianPokerCouponOnly(currentCoupon);
+  const isYahtzeeCoupon =
+    !isIndianPokerCoupon &&
+    (Array.isArray(currentCoupon?.events) && currentCoupon.events.length > 0
+      ? currentCoupon.events.every((ev) => isYahtzeeEvent(ev))
+      : isYahtzeeEvent(currentCoupon));
+
   // Détection Poker pour le coupon global
   const isPokerCoupon =
-    currentCoupon?.gameCategory === 'poker' ||
-    String(currentCoupon?.sport || '').toUpperCase().includes('POKER') ||
-    String(currentCoupon?.league || '').toUpperCase().includes('POKER') ||
-    currentCoupon?.badge === 'POKE' ||
-    currentCoupon?.events?.some(
-      (e) =>
-        e.gameCategory === 'poker' ||
-        String(e.sport || '').toUpperCase().includes('POKER') ||
-        String(e.league || '').toUpperCase().includes('POKER')
-    );
+    !isIndianPokerCoupon &&
+    !isYahtzeeCoupon &&
+    (currentCoupon?.gameCategory === 'poker' ||
+      (Array.isArray(currentCoupon?.events) &&
+        currentCoupon.events.length > 0 &&
+        currentCoupon.events.every(
+          (e) =>
+            !isYahtzeeEvent(e) &&
+            !isIndianPokerEvent(e) &&
+            (e.gameCategory === 'poker' ||
+              String(e.sport || '').toUpperCase().includes('POKER') ||
+              String(e.league || '').toUpperCase().includes('POKER'))
+        )));
 
   // Détection FIFA pour le coupon global
   const isFifaCoupon =
+    !isIndianPokerCoupon &&
+    !isYahtzeeCoupon &&
     !isPokerCoupon &&
     (String(currentCoupon?.sport || '').toUpperCase().includes('FIFA') ||
       String(currentCoupon?.league || '').toUpperCase().includes('FIFA') ||
@@ -364,6 +404,7 @@ export default function TicketDetailsScreen({
       String(currentCoupon?.league || '').toUpperCase().includes('5X5 RUSH') ||
       Boolean(
         currentCoupon?.events?.some((e: any) => {
+          if (isYahtzeeEvent(e) || isIndianPokerEvent(e)) return false;
           const sUp = String(e?.sport || '').toUpperCase();
           const lUp = String(e?.league || '').toUpperCase();
           return (
@@ -380,8 +421,20 @@ export default function TicketDetailsScreen({
         })
       ));
 
-  const isLive = Boolean(currentCoupon?.isLive || (isPokerCoupon && isAccepted) || (isFifaCoupon && isAccepted));
-  const statusLabel = isPaid ? 'Payé' : isLost ? 'Perdu' : 'Accepté';
+  const isLive = Boolean(
+    currentCoupon?.isLive ||
+      (isAccepted &&
+        (isIndianPokerCoupon ||
+          isYahtzeeCoupon ||
+          isPokerCoupon ||
+          isFifaCoupon ||
+          Boolean(
+            currentCoupon?.events?.some(
+              (ev) => isIndianPokerEvent(ev) || isYahtzeeEvent(ev)
+            )
+          )))
+  );
+  const statusLabel = translateStatus(isPaid ? 'Payé' : isLost ? 'Perdu' : 'Accepté', 'ticket');
   const statusColor = isPaid
     ? payeColor
     : isLost
@@ -394,7 +447,7 @@ export default function TicketDetailsScreen({
     (currentCoupon?.eventsCount && currentCoupon.eventsCount > 1) ||
     currentCoupon?.type === 'Combiné' ||
     String(currentCoupon?.type || '').toLowerCase().includes('combin');
-  const typeLabel = isCombine ? 'Combiné' : 'Simple';
+  const typeLabel = translateType(isCombine ? 'Combiné' : 'Simple');
 
   // Ligues / Badges
   const leagueBadge =
@@ -487,26 +540,35 @@ export default function TicketDetailsScreen({
         homeName.toUpperCase() === 'BONUS' ||
         predStr.toLowerCase().includes('bonus pari combin');
 
+      // Détection STRICTEMENT individuelle par événement (permet les combinés mixtes Football + FIFA + Yahtzee + IndianPoker + Poker)
+      const isSingleEventCoupon = rawEvents.length === 1;
+      const isIndianPoker = !isBonus && (isIndianPokerEvent(ev) || (isSingleEventCoupon && isIndianPokerCoupon));
+      const isYahtzee = !isBonus && !isIndianPoker && (isYahtzeeEvent(ev) || (isSingleEventCoupon && isYahtzeeCoupon));
+
       const isPoker =
         !isBonus &&
+        !isIndianPoker &&
+        !isYahtzee &&
         (ev.gameCategory === 'poker' ||
-          currentCoupon?.gameCategory === 'poker' ||
-          sportUpper.includes('POKER') ||
-          leagueUpper.includes('POKER') ||
+          (isSingleEventCoupon && currentCoupon?.gameCategory === 'poker') ||
+          String(ev.sport || '').toUpperCase().includes('POKER') ||
+          String(ev.league || '').toUpperCase().includes('POKER') ||
           ev.badge === 'POKE');
 
       const isFifa =
         !isBonus &&
+        !isIndianPoker &&
+        !isYahtzee &&
         !isPoker &&
         (Boolean((ev as any).isFifa) ||
-          sportUpper.includes('FIFA') ||
-          leagueUpper.includes('FIFA') ||
-          leagueUpper.includes('FC 24') ||
-          leagueUpper.includes('FC 25') ||
-          leagueUpper.includes('FC 26') ||
-          leagueUpper.includes('5X5 RUSH') ||
-          leagueUpper.includes('3X3') ||
-          leagueUpper.includes('4X4') ||
+          String(ev.sport || '').toUpperCase().includes('FIFA') ||
+          String(ev.league || '').toUpperCase().includes('FIFA') ||
+          String(ev.league || '').toUpperCase().includes('FC 24') ||
+          String(ev.league || '').toUpperCase().includes('FC 25') ||
+          String(ev.league || '').toUpperCase().includes('FC 26') ||
+          String(ev.league || '').toUpperCase().includes('5X5 RUSH') ||
+          String(ev.league || '').toUpperCase().includes('3X3') ||
+          String(ev.league || '').toUpperCase().includes('4X4') ||
           homeName.toUpperCase().includes('FIFA') ||
           awayName.toUpperCase().includes('FIFA'));
 
@@ -514,6 +576,8 @@ export default function TicketDetailsScreen({
       const leagueStr = String(ev.league || '');
       const isOutright =
         !isBonus &&
+        !isIndianPoker &&
+        !isYahtzee &&
         !isPoker &&
         (leagueStr.toLowerCase().includes('vainqueur') ||
           leagueStr.toLowerCase().includes('winner') ||
@@ -533,9 +597,38 @@ export default function TicketDetailsScreen({
         ev.matchTime
       );
 
-      // Génération ou récupération des données du tirage Poker
+      // Génération ou récupération des données du tirage Poker / Yahtzee / IndianPoker
       let pokerDrawData: BetDetailEvent['pokerDraw'] = undefined;
-      const roundCode = (ev as any).roundCode || currentCoupon?.drawNumber || (currentCoupon as any)?.roundCode || 'PB232803';
+      const roundCode =
+        (ev as any).roundCode ||
+        (isSingleEventCoupon ? currentCoupon?.drawNumber || (currentCoupon as any)?.roundCode : undefined) ||
+        (isIndianPoker ? String(532 + idx) : isYahtzee ? String(483 + idx) : 'PB232803');
+
+      let yahtzeeResultData: YahtzeeRoundResult | undefined = undefined;
+      if (isYahtzee) {
+        yahtzeeResultData =
+          (ev as any).yahtzeeResult ||
+          (evPaid || evLost
+            ? generateYahtzeeDrawForPrediction(
+                ev.prediction || '1X2. V1',
+                evPaid,
+                `${ev.id || roundCode}`
+              )
+            : undefined);
+      }
+
+      let indianPokerResultData: IndianPokerRoundResult | undefined = undefined;
+      if (isIndianPoker) {
+        indianPokerResultData =
+          (ev as any).indianPokerResult ||
+          (evPaid || evLost
+            ? generateIndianPokerDrawForPrediction(
+                ev.prediction || '1X2. V1',
+                evPaid,
+                `${ev.id || roundCode}`
+              )
+            : undefined);
+      }
 
       if (isPoker) {
         const pResult = (ev as any).pokerResult || currentCoupon?.pokerResult;
@@ -570,7 +663,7 @@ export default function TicketDetailsScreen({
       const rawScoreDetail = (ev as any).scoreDetail || ev.halftimeScore;
 
       const settledScores =
-        !isPoker && !isBonus && !isOutright && (evPaid || evLost)
+        !isPoker && !isYahtzee && !isIndianPoker && !isBonus && !isOutright && (evPaid || evLost)
           ? ensureTwoHalvesScoreFormat({
             event: ev,
             rawScoreFinal,
@@ -579,46 +672,82 @@ export default function TicketDetailsScreen({
           })
           : undefined;
 
-      const resolvedScoreFinal = settledScores ? settledScores.scoreFinal : rawScoreFinal;
+      const resolvedScoreFinal = settledScores
+        ? settledScores.scoreFinal
+        : isIndianPoker && indianPokerResultData
+          ? `${indianPokerResultData.score1}:${indianPokerResultData.score2}`
+          : isYahtzee && yahtzeeResultData
+            ? `${yahtzeeResultData.score1}:${yahtzeeResultData.score2}`
+            : rawScoreFinal;
       const resolvedScoreDetail = settledScores ? settledScores.scoreDetail : rawScoreDetail;
 
       return {
         id: ev.id || `ev-${idx}`,
         matchId: (ev as any).matchId || ev.id || `match-${idx}`,
-        sport: ev.sport || (isPoker ? 'TvBet. POKER' : isFifa ? 'FIFA' : 'Football'),
-        league: isPoker
-          ? (ev.league || 'TvBet. POKER')
-          : isFifa
-            ? (ev.league ? (ev.league.startsWith('FIFA') ? ev.league : `FIFA. ${ev.league}`) : 'FIFA. 5x5 Rush. Superligue')
-            : formatFootballHeader(ev.sport, ev.league),
+        sport:
+          ev.sport ||
+          (isIndianPoker
+            ? 'Cyber Poker'
+            : isYahtzee
+              ? 'Yahtzee'
+              : isPoker
+                ? 'TvBet. POKER'
+                : isFifa
+                  ? 'FIFA'
+                  : 'Football'),
+        league: isIndianPoker
+          ? (ev.league || 'Cyber Poker. IndianPoker')
+          : isYahtzee
+            ? (ev.league || "Yahtzee. Poker d'as")
+            : isPoker
+              ? (ev.league || 'TvBet. POKER')
+              : isFifa
+                ? (ev.league ? (ev.league.startsWith('FIFA') ? ev.league : `FIFA. ${ev.league}`) : 'FIFA. 5x5 Rush. Superligue')
+                : formatFootballHeader(ev.sport, ev.league),
         date: formattedDate,
         rawDate: ev.date || (ev as any).rawDate,
         startDate: ev.startDate || (ev as any).startDate,
         matchDate: ev.matchDate,
         matchTime: ev.matchTime,
-        homeTeam: homeName,
-        awayTeam: awayName,
+        homeTeam: isIndianPoker
+          ? (homeName || 'Joueur 1')
+          : isYahtzee
+            ? (homeName || 'Player 1')
+            : homeName,
+        awayTeam: isIndianPoker
+          ? (awayName || 'Joueur 2')
+          : isYahtzee
+            ? (awayName || 'Player 2')
+            : awayName,
         homeLogo,
         awayLogo,
         scoreFinal: resolvedScoreFinal,
         scoreDetail: resolvedScoreDetail,
-        market: isBonus || isPoker
-          ? (ev.prediction || (isPoker ? 'Combinaison gagnante. Une Paire' : 'Bonus, Bonus pari combiné'))
-          : normalizeBetSelectionLabel(ev.prediction, homeName, awayName),
-        odd: formatCleanOdds(ev.odd || 1.41),
+        market: isIndianPoker
+          ? normalizeIndianPokerPredictionLabel(ev.prediction)
+          : isYahtzee
+            ? normalizeYahtzeePredictionLabel(ev.prediction)
+            : isBonus || isPoker
+              ? (ev.prediction || (isPoker ? 'Combinaison gagnante. Une Paire' : 'Bonus, Bonus pari combiné'))
+              : normalizeBetSelectionLabel(ev.prediction, homeName, awayName),
+        odd: formatCleanOdds(ev.odd || (isIndianPoker ? 1.92 : isYahtzee ? 1.93 : 1.41)),
         status: evStatus,
         isOutright,
         outrightTitle,
         isPoker,
+        isYahtzee,
+        isIndianPoker,
         isFifa,
         isBonus,
-        isLive: Boolean((ev as any).isLive || isFifa || currentCoupon?.isLive),
+        isLive: Boolean((ev as any).isLive || isIndianPoker || isYahtzee || isFifa || currentCoupon?.isLive),
         durationSeconds: (ev as any).durationSeconds ?? (ev as any).duration ?? (ev as any).matchDuration,
         elapsedSeconds: (ev as any).elapsedSeconds,
         hasCustomElapsed: Boolean((ev as any).hasCustomElapsed),
         liveStartedAt: (ev as any).liveStartedAt,
         badge: ev.badge || (ev as any).badge,
         roundCode,
+        yahtzeeResult: yahtzeeResultData,
+        indianPokerResult: indianPokerResultData,
         pokerDraw: pokerDrawData,
       };
     });
@@ -675,9 +804,8 @@ export default function TicketDetailsScreen({
     nonBonusEvents.filter((e) => e.status === 'Gain' || e.status === 'Perte').length
   );
 
-  // Insets et positionnement dynamique au-dessus de la PersistentBottomBar
-  const bottomBarHeight =
-    56 + (insets.bottom > 0 ? insets.bottom : Platform.OS === 'ios' ? 20 : 0);
+  // Insets et positionnement dynamique unifié au-dessus de la PersistentBottomBar (tous modèles d'iPhone)
+  const bottomBarHeight = bottomTabBarHeight;
 
   // Évaluation de la probabilité de réussite de chaque événement et du coupon global
   const couponWinProbability = useMemo(() => {
@@ -910,18 +1038,18 @@ export default function TicketDetailsScreen({
 
   const handleCashout = () => {
     Alert.alert(
-      'Confirmer la vente (Cashout)',
-      `Vendre ce coupon immédiatement pour ${sellPriceFormatted} ₣ ?`,
+      t('ticket.cashoutConfirmTitle'),
+      t('ticket.cashoutConfirmMessage', { amount: `${sellPriceFormatted} ₣` }),
       [
-        { text: 'Annuler', style: 'cancel' },
+        { text: t('common.cancel'), style: 'cancel' },
         {
-          text: 'Vendre',
+          text: t('ticket.sellAction'),
           style: 'default',
           onPress: () => {
             executeCashout(currentCoupon.id);
             Alert.alert(
-              'Vente effectuée',
-              `Votre compte a été crédité de ${sellPriceFormatted} ₣.`
+              t('ticket.soldTitle'),
+              t('ticket.soldMessage', { amount: `${sellPriceFormatted} ₣` })
             );
           },
         },
@@ -933,6 +1061,74 @@ export default function TicketDetailsScreen({
     if (ev.isBonus) {
       return;
     }
+    if (ev.isIndianPoker) {
+      const isEvSettled =
+        ev.status === 'Gain' ||
+        ev.status === 'Perte' ||
+        ev.status === 'Payé' ||
+        ev.status === 'Perdu';
+      navigation?.navigate?.('IndianPokerLiveMatch', {
+        event: {
+          id: ev.id,
+          sport: 'Cyber Poker',
+          league: ev.league || 'Cyber Poker. IndianPoker',
+          homeTeam: { name: ev.homeTeam || 'Joueur 1' },
+          awayTeam: { name: ev.awayTeam || 'Joueur 2' },
+          prediction: ev.market,
+          odd: Number(ev.odd) || 1.92,
+          roundCode: ev.roundCode || '532',
+          date: ev.date,
+          startDate: ev.startDate,
+          status:
+            ev.status === 'Gain' || ev.status === 'Payé'
+              ? 'Payé'
+              : ev.status === 'Perte' || ev.status === 'Perdu'
+                ? 'Perdu'
+                : 'Accepté',
+          gameCategory: 'indianpoker',
+          isIndianPoker: true,
+          indianPokerResult: ev.indianPokerResult,
+        },
+        isFinished: isEvSettled,
+        isPreMatch: !isEvSettled,
+      });
+      return;
+    }
+
+    if (ev.isYahtzee) {
+      const isEvSettled =
+        ev.status === 'Gain' ||
+        ev.status === 'Perte' ||
+        ev.status === 'Payé' ||
+        ev.status === 'Perdu';
+      navigation?.navigate?.('YahtzeeLiveMatch', {
+        event: {
+          id: ev.id,
+          sport: 'Yahtzee',
+          league: ev.league || "Yahtzee. Poker d'as",
+          homeTeam: { name: ev.homeTeam || 'Player 1' },
+          awayTeam: { name: ev.awayTeam || 'Player 2' },
+          prediction: ev.market,
+          odd: Number(ev.odd) || 1.93,
+          roundCode: ev.roundCode || '483',
+          date: ev.date,
+          startDate: ev.startDate,
+          status:
+            ev.status === 'Gain' || ev.status === 'Payé'
+              ? 'Payé'
+              : ev.status === 'Perte' || ev.status === 'Perdu'
+                ? 'Perdu'
+                : 'Accepté',
+          gameCategory: 'yahtzee',
+          isYahtzee: true,
+          yahtzeeResult: ev.yahtzeeResult,
+        },
+        isFinished: isEvSettled,
+        isPreMatch: !isEvSettled,
+      });
+      return;
+    }
+
     if (ev.isPoker) {
       navigation?.navigate?.('PokerLiveMatch', {
         matchId: ev.matchId || ev.id,
@@ -1065,13 +1261,17 @@ export default function TicketDetailsScreen({
 
   const rawHeaderBg = getHeaderBgColor(currentTheme);
   const rawScreenBg = getScreenBgColor(currentTheme);
-  const headerBg = isDark && isMelbet && !isBlack ? '#373F42' : rawHeaderBg;
+  const headerBg = isDark && isMelbet && !isBlack ? '#373F42' : is1xBetTheme && !isDark ? '#FFFFFF' : rawHeaderBg;
   const screenBg = isDark && isMelbet && !isBlack ? '#283033' : rawScreenBg;
   const cardSurfaceBg = isDark
     ? isMelbet && !isBlack
       ? '#373F42'
       : currentTheme.cardBackground
     : currentTheme.cardBackground;
+  const summarySurfaceBg = isOneXBetDark ? headerBg : cardSurfaceBg;
+  const footerSurfaceBg = isOneXBetDark
+    ? (currentTheme.bottomBar?.barBg || '#1D2A3A')
+    : (cardSurfaceBg || (isDark ? '#373F42' : '#FFFFFF'));
   const dividerColor = isDark
     ? isMelbet && !isBlack
       ? '#454E53'
@@ -1092,7 +1292,12 @@ export default function TicketDetailsScreen({
   const statusBarStyle = getStatusBarStyleForTheme(currentTheme, headerBg);
   const topInset = getTopSafeInset(insets.top);
   useSyncTopSafeAreaColor(headerBg, statusBarStyle === 'light-content');
-  const headerBarHeight = 40;
+  useSyncModalTopSafeArea(
+    Boolean(isMoreModalVisible),
+    headerBg,
+    isDark ? 0.56 : 0.44
+  );
+  const headerBarHeight = 44;
   const headerNavColor = isDark
     ? labelGrayColor
     : currentTheme.colors?.textSecondary || primaryActionColor;
@@ -1116,12 +1321,17 @@ export default function TicketDetailsScreen({
       />
 
       {/* ================================================================== */}
-      {/* 1. HEADER SUPÉRIEUR FIXE (Couverture Edge-to-Edge avec insets.top) */}
+      {/* 1. HEADER SUPÉRIEUR STRICTEMENT FIXE (Couverture Edge-to-Edge)     */}
       {/* ================================================================== */}
       <View
         style={[
           styles.header,
           {
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            zIndex: 60,
             backgroundColor: headerBg,
             paddingTop: topInset,
             height: headerBarHeight + topInset,
@@ -1134,11 +1344,11 @@ export default function TicketDetailsScreen({
           hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           accessibilityLabel="Retour"
         >
-            <Svg width={21} height={21} viewBox="0 0 24 24" fill="none">
+            <Svg width={23} height={23} viewBox="0 0 24 24" fill="none">
               <Path
                 d="M15 19L8 12L15 5"
                 stroke={headerNavColor}
-                strokeWidth={2}
+                strokeWidth={2.15}
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />
@@ -1148,34 +1358,46 @@ export default function TicketDetailsScreen({
         <View
           style={[
             styles.headerTitleWrap,
-            { top: topInset, height: headerBarHeight },
+            {
+              top: topInset,
+              height: headerBarHeight,
+              paddingHorizontal: 46,
+            },
           ]}
           pointerEvents="none"
         >
           <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.84}
+            maxFontSizeMultiplier={1.12}
             style={[
               styles.headerTitle,
               {
-                color: isDark
+                color: isOneXBetDark
+                  ? '#8CA4BD'
+                  : isDark
                     ? labelGrayColor
                     : is1xBetTheme
-                  ? labelGrayColor
-                : valueWhiteColor,
+                      ? labelGrayColor
+                      : valueWhiteColor,
               },
             ]}
           >
-          Informations sur le pari
-        </Text>
-      </View>
+            {t('ticket.title')}
+          </Text>
+        </View>
 
       <View style={styles.headerActions}>
         {isAccepted && (
           <TouchableOpacity
             style={styles.headerActionBtn}
-            onPress={() => Alert.alert('Notifications', 'Notifications activées pour ce pari.')}
+            onPress={() =>
+              Alert.alert(t('history.notificationsTitle'), t('history.notificationsEnabled'))
+            }
           >
             <OfficialBellIcon
-              size={23}
+              size={21}
               color={headerNavColor}
             />
           </TouchableOpacity>
@@ -1187,7 +1409,7 @@ export default function TicketDetailsScreen({
           hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
         >
           <OfficialThreeDotsIcon
-            size={22}
+            size={21}
             color={headerNavColor}
           />
         </TouchableOpacity>
@@ -1209,27 +1431,27 @@ export default function TicketDetailsScreen({
     ]}
   >
     <View style={styles.financialRow}>
-      <Text style={[styles.financialLabel, { color: labelGrayColor }]}>Cotes:</Text>
+      <Text style={[styles.financialLabel, { color: labelGrayColor }]}>{`${t('common.odds')}:`}</Text>
       <Text style={[styles.financialValueBold, { color: valueWhiteColor }]}>
         {formatCleanOdds(currentCoupon?.totalOdds || 1.921)}
       </Text>
     </View>
 
     <View style={styles.financialRow}>
-      <Text style={[styles.financialLabel, { color: labelGrayColor }]}>Mise:</Text>
+      <Text style={[styles.financialLabel, { color: labelGrayColor }]}>{`${t('common.stake')}:`}</Text>
       <Text style={[styles.financialValueBold, { color: valueWhiteColor }]}>{stakeFormatted}</Text>
     </View>
 
     {isAccepted && (
       <View style={styles.financialRow}>
-        <Text style={[styles.financialLabel, { color: labelGrayColor }]}>Gains potentiels:</Text>
+        <Text style={[styles.financialLabel, { color: labelGrayColor }]}>{`${t('common.potentialWinnings')}:`}</Text>
         <Text style={[styles.financialValueBold, { color: valueWhiteColor }]}>{potentialPayoutFormatted}</Text>
       </View>
     )}
 
     {isPaid && (
       <View style={styles.financialRow}>
-        <Text style={[styles.financialLabel, { color: labelGrayColor }]}>Gains:</Text>
+        <Text style={[styles.financialLabel, { color: labelGrayColor }]}>{`${t('common.winnings')}:`}</Text>
         <Text style={[styles.financialValueBold, { color: payeColor }]}>
           {actualPayoutFormatted}
         </Text>
@@ -1238,27 +1460,43 @@ export default function TicketDetailsScreen({
 
     {isLost && (
       <View style={styles.financialRow}>
-        <Text style={[styles.financialLabel, { color: labelGrayColor }]}>Statut:</Text>
+        <Text style={[styles.financialLabel, { color: labelGrayColor }]}>{`${t('common.status')}:`}</Text>
         <Text style={[styles.financialValueBold, { color: perduColor }]}>
-          Perdu
+          {t('status.lost')}
         </Text>
       </View>
     )}
   </Animated.View>
 
   {/* ================================================================== */ }
-  {/* 2. CONTENU DÉFILANT                                               */ }
+  {/* 2. CONTENU DÉFILANT (COLLÉ AU HEADER FIXE, ZÉRO BANDE GRISE)       */ }
   {/* ================================================================== */ }
   <Animated.ScrollView
-    style={[styles.scrollView, { backgroundColor: screenBg }]}
+    style={[
+      styles.scrollView,
+      {
+        marginTop: headerBarHeight + topInset,
+        backgroundColor: screenBg,
+        ...(Platform.OS === 'web'
+          ? ({ overscrollBehavior: 'none', overscrollBehaviorY: 'none' } as any)
+          : {}),
+      },
+    ]}
     contentContainerStyle={[
       styles.scrollContent,
       contentContainerStyle,
       {
-        paddingBottom:
-          bottomBarHeight + (showDuplicateFooter ? (showSellButton ? 132 : 82) : 28),
+        flexGrow: 1,
+        paddingTop: 0,
+        paddingBottom: 0,
       },
     ]}
+    contentInsetAdjustmentBehavior="never"
+    automaticallyAdjustContentInsets={false}
+    automaticallyAdjustsScrollIndicatorInsets={false}
+    bounces={false}
+    alwaysBounceVertical={false}
+    overScrollMode="never"
     keyboardShouldPersistTaps="always"
     keyboardDismissMode="none"
     showsVerticalScrollIndicator={false}
@@ -1278,13 +1516,26 @@ export default function TicketDetailsScreen({
     )}
     scrollEventThrottle={16}
   >
+    {/* Bouclier anti-rebond supérieur (empêche toute bande grise en cas d'overscroll WebKit iOS) */}
+    <View
+      pointerEvents="none"
+      style={{
+        position: 'absolute',
+        top: -280,
+        left: 0,
+        right: 0,
+        height: 280,
+        backgroundColor: summarySurfaceBg,
+      }}
+    />
+
     {/* ================================================================ */}
     {/* BLOC RÉSUMÉ SUPÉRIEUR                                            */}
     {/* ================================================================ */}
     <View
       style={[
         styles.summaryCard,
-        { backgroundColor: cardSurfaceBg, overflow: 'hidden' },
+        { backgroundColor: summarySurfaceBg, overflow: 'hidden' },
       ]}
     >
       {/* En-tête du ticket : Avatar + Type + Date + Badge Principaux événements / En direct */}
@@ -1298,13 +1549,7 @@ export default function TicketDetailsScreen({
               },
             ]}
           >
-            {isPokerCoupon ? (
-              <OneXBetPokerCardsIcon
-                size={26}
-                color={summaryIconColor}
-                cutoutColor={summaryAvatarBg}
-              />
-            ) : isCombine ? (
+            {isCombine ? (
               <Image
                 source={ASSET_ICONS.combine}
                 style={[
@@ -1314,6 +1559,24 @@ export default function TicketDetailsScreen({
                   },
                 ]}
                 resizeMode="contain"
+              />
+            ) : isIndianPokerCoupon ? (
+              <IndianPokerChipIcon
+                size={24}
+                color={summaryIconColor}
+                cutoutColor={summaryAvatarBg}
+              />
+            ) : isYahtzeeCoupon ? (
+              <YahtzeeDiceIcon
+                size={24}
+                color={summaryIconColor}
+                cutoutColor={summaryAvatarBg}
+              />
+            ) : isPokerCoupon ? (
+              <OneXBetPokerCardsIcon
+                size={22}
+                color={summaryIconColor}
+                cutoutColor={summaryAvatarBg}
               />
             ) : isFifaCoupon ? (
               <Image
@@ -1326,7 +1589,7 @@ export default function TicketDetailsScreen({
               />
             ) : (
               <OneXBetFootballIcon
-                size={26}
+                size={22}
                 color={summaryIconColor}
               />
             )}
@@ -1338,7 +1601,7 @@ export default function TicketDetailsScreen({
               styles.statusMiniDot,
               {
                 backgroundColor: statusBadgeBg,
-                borderColor: cardSurfaceBg,
+                borderColor: summarySurfaceBg,
                 borderWidth: 1.8,
               },
             ]}
@@ -1372,7 +1635,13 @@ export default function TicketDetailsScreen({
           <Text
             style={[
               styles.summaryNumberText,
-              { color: isDark ? valueWhiteColor : labelGrayColor },
+              {
+                color: isOneXBetDark
+                  ? '#9BB0C6'
+                  : isDark
+                    ? valueWhiteColor
+                    : '#2C435B',
+              },
             ]}
           >
             № {ticketNumber}
@@ -1391,12 +1660,14 @@ export default function TicketDetailsScreen({
             isPaid ||
             isLost;
           const evFifa = isFifaEventLike(e);
+          const evQuickGame = Boolean(e.isYahtzee || e.isIndianPoker);
           const evPoker = Boolean(
             e.isPoker ||
-            String(e.sport || '').toUpperCase().includes('POKER') ||
-            String(e.sport || '').toUpperCase().includes('TVBET')
+            (!evQuickGame &&
+              (String(e.sport || '').toUpperCase().includes('POKER') ||
+                String(e.sport || '').toUpperCase().includes('TVBET')))
           );
-          return (!evSettled && (evFifa || evPoker || prog.isLive)) || prog.isLive;
+          return !evSettled && !prog.isFinished && (evFifa || evQuickGame || evPoker || prog.isLive);
         }) ? (
           <View style={[styles.liveRedBadge, { backgroundColor: liveBadgeBg }]}>
             <View style={styles.liveRedBadgeDot} />
@@ -1423,32 +1694,32 @@ export default function TicketDetailsScreen({
         {(isCombine || totalEventsCount > 1) && (
           <View style={styles.eventsRowContainer}>
             <View style={styles.eventsLeftGroup}>
-              <View style={{ marginRight: 8 }}>
+              <View style={{ marginRight: 7 }}>
                 <OfficialLayersIcon
-                  size={16}
-                  color={labelGrayColor}
+                  size={15.5}
+                  color={isDark ? labelGrayColor : '#5E7A93'}
                 />
               </View>
               <Text style={[styles.eventsCountText, { color: valueWhiteColor }]}>
-                Événements : {totalEventsCount}
+                {t('ticket.eventsLabel', { count: totalEventsCount })}
               </Text>
             </View>
             <Text style={[styles.eventsFinishedText, { color: valueWhiteColor }]}>
-              {completedEventsCount} sur {matchEventsTotal} terminés
+              {t('ticket.finishedOf', { done: completedEventsCount, total: matchEventsTotal })}
             </Text>
           </View>
         )}
 
         {/* Lignes Financières */}
         <View style={styles.financialRow}>
-          <Text style={[styles.financialLabel, { color: labelGrayColor }]}>Cotes:</Text>
+          <Text style={[styles.financialLabel, { color: labelGrayColor }]}>{`${t('common.odds')}:`}</Text>
           <Text style={[styles.financialValueBold, { color: valueWhiteColor }]}>
             {formatCleanOdds(currentCoupon?.totalOdds || 1.921)}
           </Text>
         </View>
 
         <View style={styles.financialRow}>
-          <Text style={[styles.financialLabel, { color: labelGrayColor }]}>Mise:</Text>
+          <Text style={[styles.financialLabel, { color: labelGrayColor }]}>{`${t('common.stake')}:`}</Text>
           <Text style={[styles.financialValueBold, { color: valueWhiteColor }]}>
             {stakeFormatted}
           </Text>
@@ -1458,7 +1729,7 @@ export default function TicketDetailsScreen({
         {isAccepted && (
           <View style={styles.financialRow}>
             <Text style={[styles.financialLabel, { color: labelGrayColor }]}>
-              Gains potentiels:
+              {`${t('common.potentialWinnings')}:`}
             </Text>
             <Text style={[styles.financialValueBold, { color: valueWhiteColor }]}>
               {potentialPayoutFormatted}
@@ -1468,7 +1739,7 @@ export default function TicketDetailsScreen({
 
         {isPaid && (
           <View style={styles.financialRow}>
-            <Text style={[styles.financialLabel, { color: labelGrayColor }]}>Gains:</Text>
+            <Text style={[styles.financialLabel, { color: labelGrayColor }]}>{`${t('common.winnings')}:`}</Text>
               <Text style={[styles.financialValueBold, { color: payeColor }]}>
                 {actualPayoutFormatted}
               </Text>
@@ -1477,7 +1748,7 @@ export default function TicketDetailsScreen({
 
         {/* Ligne Statut */}
         <View style={styles.financialRow}>
-          <Text style={[styles.financialLabel, { color: labelGrayColor }]}>Statut:</Text>
+          <Text style={[styles.financialLabel, { color: labelGrayColor }]}>{`${t('common.status')}:`}</Text>
           <Text
             style={[
               styles.financialValueStatus,
@@ -1491,14 +1762,28 @@ export default function TicketDetailsScreen({
     </View>
 
     {/* ================================================================ */}
-    {/* CARTES DES ÉVÉNEMENTS / SÉLECTIONS                                */}
+    {/* CARTES DES ÉVÉNEMENTS / SÉLECTIONS (BORDURE SUPÉRIEURE ARRONDIE) */}
     {/* ================================================================ */}
-    {displayEvents.map((ev, index) => {
+    <View style={[styles.eventsTrayOuter, { backgroundColor: summarySurfaceBg }]}>
+      <View
+        style={[
+          styles.eventsTrayInner,
+          {
+            backgroundColor: screenBg,
+            paddingBottom:
+              bottomBarHeight + (showDuplicateFooter ? (showSellButton ? 160 : 108) : 28),
+          },
+        ]}
+      >
+        {displayEvents.map((ev, index) => {
       // Chaque événement possède son statut propre (Accepté / Perdu / Gain) indépendamment des autres
       const isEventGain = ev.status === 'Gain' || ev.status === 'gagne';
       const isEventPerte = ev.status === 'Perte' || ev.status === 'perdu';
       const isEventSettled = isEventGain || isEventPerte;
-      const eventStatusLabel = isEventGain ? 'Gain' : isEventPerte ? 'Perte' : 'Accepté';
+      const eventStatusLabel = translateStatus(
+        isEventGain ? 'Gain' : isEventPerte ? 'Perte' : 'Accepté',
+        'event'
+      );
       const eventStatusColor = isEventGain ? payeColor : isEventPerte ? perduColor : accepteColor;
 
       // Machine à États Temporelle en temps réel (PRE_MATCH -> LIVE -> FINISHED) via currentTime (1000ms)
@@ -1521,7 +1806,7 @@ export default function TicketDetailsScreen({
         ? `${ev.matchDate} (${ev.matchTime})`
         : formatBetDate(ev.rawDate || ev.date) || formatFrenchEventDate(ev.rawDate || ev.date);
 
-      const isStandardMatch = !ev.isPoker && !ev.isBonus && !ev.isOutright;
+      const isStandardMatch = !ev.isPoker && !ev.isYahtzee && !ev.isIndianPoker && !ev.isBonus && !ev.isOutright;
 
       const liveAdaptiveScore =
         isStandardMatch && isEventLive
@@ -1555,10 +1840,12 @@ export default function TicketDetailsScreen({
           ? ev.scoreDetail || liveAdaptiveScore?.detailedScore || '0:0 (0:0)'
           : finishedFormattedScore?.scoreDetail || ev.scoreDetail;
 
+      // Ne JAMAIS afficher le badge rouge "• En direct" lorsque le match ou le coupon est déjà terminé / réglé (Gain / Perte / Payé)
       const showEventLiveBadge =
-        (!isEventFinished && (isFifaEvent || ev.isPoker)) ||
-        (isFifaEvent && hasEventStarted) ||
-        isEventLive;
+        !isEventFinished &&
+        !isPaid &&
+        !isLost &&
+        (isFifaEvent || ev.isIndianPoker || ev.isYahtzee || ev.isPoker || isEventLive);
 
       const evPrincipalBadge = getPrincipalLeagueBadge(ev);
 
@@ -1631,7 +1918,19 @@ export default function TicketDetailsScreen({
           <View style={styles.eventCardTopPad}>
             <View style={styles.eventCardHeader}>
               <View style={styles.eventSportIconWrap}>
-                {ev.isPoker ? (
+                {ev.isIndianPoker ? (
+                  <IndianPokerChipIcon
+                    size={22}
+                    color={isDark ? labelGrayColor : '#6A839C'}
+                    cutoutColor={cardSurfaceBg}
+                  />
+                ) : ev.isYahtzee ? (
+                  <YahtzeeDiceIcon
+                    size={22}
+                    color={isDark ? labelGrayColor : '#6A839C'}
+                    cutoutColor={cardSurfaceBg}
+                  />
+                ) : ev.isPoker ? (
                   <OneXBetPokerCardsIcon
                     size={23}
                     color={isDark ? labelGrayColor : '#6A839C'}
@@ -1658,11 +1957,15 @@ export default function TicketDetailsScreen({
                 <Text
                   style={[styles.eventLeagueText, { color: labelGrayColor }]}
                 >
-                  {ev.isPoker
-                    ? (ev.league || 'TvBet. POKER')
-                    : isFifaEvent
-                      ? (ev.league?.startsWith('FIFA') ? ev.league : `FIFA. ${ev.league || '5x5 Rush. Superligue'}`)
-                      : formatFootballHeader(ev.sport, ev.league)}
+                  {ev.isIndianPoker
+                    ? (ev.league || 'Cyber Poker. IndianPoker')
+                    : ev.isYahtzee
+                      ? (ev.league || "Yahtzee. Poker d'as")
+                      : ev.isPoker
+                        ? (ev.league || 'TvBet. POKER')
+                        : isFifaEvent
+                          ? (ev.league?.startsWith('FIFA') ? ev.league : `FIFA. ${ev.league || '5x5 Rush. Superligue'}`)
+                          : formatFootballHeader(ev.sport, ev.league)}
                 </Text>
                 <Text style={[styles.eventDateText, { color: labelGrayColor }]}>
                   {displayDate}
@@ -1711,6 +2014,125 @@ export default function TicketDetailsScreen({
                       </View>
                     )}
                   </>
+                )}
+              </View>
+            ) : ev.isIndianPoker ? (
+              <View style={styles.eventMatchBlock}>
+                <View
+                  style={[
+                    styles.eventFaceoffContainer,
+                    !(isEventSettled && ev.indianPokerResult) && {
+                      marginBottom: 15,
+                    },
+                  ]}
+                >
+                  <View style={styles.teamLeftContainer}>
+                    <View style={styles.teamLeftTextWrap}>
+                      <Text
+                        style={[styles.teamNameLeft, { color: valueWhiteColor }]}
+                        numberOfLines={1}
+                      >
+                        {ev.homeTeam || 'Joueur 1'}
+                      </Text>
+                    </View>
+                    <YahtzeePlayerAvatar size={36} variant="detail" isDark={isDark} />
+                  </View>
+
+                  {isEventSettled || isPaid ? (
+                    <Text style={[styles.mainScoreText, { color: valueWhiteColor }]}>
+                      {ev.indianPokerResult
+                        ? `${ev.indianPokerResult.score1}:${ev.indianPokerResult.score2}`
+                        : ev.scoreFinal || '1:0'}
+                    </Text>
+                  ) : (
+                    <Text style={[styles.vsText, { color: valueWhiteColor }]}>
+                      VS
+                    </Text>
+                  )}
+
+                  <View style={styles.teamRightContainer}>
+                    <YahtzeePlayerAvatar size={36} variant="detail" isDark={isDark} />
+                    <View style={styles.teamRightTextWrap}>
+                      <Text
+                        style={[styles.teamNameRight, { color: valueWhiteColor }]}
+                        numberOfLines={1}
+                      >
+                        {ev.awayTeam || 'Joueur 2'}
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+
+                {isEventSettled && Boolean(ev.indianPokerResult) && (
+                  <View style={styles.yahtzeeResultSummaryBox}>
+                    <Text style={[styles.yahtzeeResultLine, { color: labelGrayColor }]}>
+                      {ev.indianPokerResult?.winnerLine}
+                    </Text>
+                    <Text style={[styles.yahtzeeResultLine, { color: labelGrayColor }]}>
+                      {ev.indianPokerResult?.winningComboLine}
+                    </Text>
+                  </View>
+                )}
+              </View>
+            ) : ev.isYahtzee ? (
+              <View style={styles.eventMatchBlock}>
+                <View
+                  style={[
+                    styles.eventFaceoffContainer,
+                    !(isEventSettled && ev.yahtzeeResult) && {
+                      marginBottom: 15,
+                    },
+                  ]}
+                >
+                  <View style={styles.teamLeftContainer}>
+                    <View style={styles.teamLeftTextWrap}>
+                      <Text
+                        style={[styles.teamNameLeft, { color: valueWhiteColor }]}
+                        numberOfLines={1}
+                      >
+                        {ev.homeTeam || 'Player 1'}
+                      </Text>
+                    </View>
+                    <YahtzeePlayerAvatar size={36} variant="detail" isDark={isDark} />
+                  </View>
+
+                  {isEventSettled || isPaid ? (
+                    <Text style={[styles.mainScoreText, { color: valueWhiteColor }]}>
+                      {ev.yahtzeeResult
+                        ? `${ev.yahtzeeResult.score1}:${ev.yahtzeeResult.score2}`
+                        : ev.scoreFinal || '1:0'}
+                    </Text>
+                  ) : (
+                    <Text style={[styles.vsText, { color: valueWhiteColor }]}>
+                      VS
+                    </Text>
+                  )}
+
+                  <View style={styles.teamRightContainer}>
+                    <YahtzeePlayerAvatar size={36} variant="detail" isDark={isDark} />
+                    <View style={styles.teamRightTextWrap}>
+                      <Text
+                        style={[styles.teamNameRight, { color: valueWhiteColor }]}
+                        numberOfLines={1}
+                      >
+                        {ev.awayTeam || 'Player 2'}
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+
+                {isEventSettled && Boolean(ev.yahtzeeResult) && (
+                  <View style={styles.yahtzeeResultSummaryBox}>
+                    <Text style={[styles.yahtzeeResultLine, { color: labelGrayColor }]}>
+                      {ev.yahtzeeResult?.winnerLine}
+                    </Text>
+                    <Text style={[styles.yahtzeeResultLine, { color: labelGrayColor }]}>
+                      {ev.yahtzeeResult?.winningComboLine}
+                    </Text>
+                    <Text style={[styles.yahtzeeResultLine, { color: labelGrayColor }]}>
+                      {ev.yahtzeeResult?.diceLine}
+                    </Text>
+                  </View>
                 )}
               </View>
             ) : ev.isOutright ? (
@@ -1799,9 +2221,16 @@ export default function TicketDetailsScreen({
             ]}
           />
 
-          {/* Pied de la carte : Marché & Cote + EN DIRECT / temps écoulé + Statut */}
+          {/* Pied de la carte : Marché & Cote (cliquable pour modifier le pronostic même terminé) + EN DIRECT + Statut */}
           <View style={styles.eventFooterBox}>
-            <View style={styles.eventMarketRow}>
+            <TouchableOpacity
+              activeOpacity={0.7}
+              onPress={() => {
+                setSelectedEventIdForEdit(ev.id || null);
+                setIsScoreModalVisible(true);
+              }}
+              style={styles.eventMarketRow}
+            >
               <Text
                 style={[styles.eventMarketName, { color: valueWhiteColor }]}
                 numberOfLines={2}
@@ -1811,9 +2240,9 @@ export default function TicketDetailsScreen({
               <Text style={[styles.eventOddText, { color: valueWhiteColor }]}>
                 {ev.odd}
               </Text>
-            </View>
+            </TouchableOpacity>
 
-            {showElapsedRow && !ev.isPoker && (
+            {showElapsedRow && !ev.isPoker && !ev.isYahtzee && !ev.isIndianPoker && (
               <View style={styles.eventLiveTimeRow}>
                 <Text style={[styles.eventLiveLabel, { color: labelGrayColor }]}>
                   EN DIRECT
@@ -1848,8 +2277,8 @@ export default function TicketDetailsScreen({
             </TouchableOpacity>
           </View>
 
-          {/* Informations supplémentaires pour Poker */}
-          {ev.isPoker && Boolean(ev.roundCode) && (
+          {/* Informations supplémentaires pour Poker, Yahtzee & IndianPoker */}
+          {(ev.isPoker || ev.isYahtzee || ev.isIndianPoker) && Boolean(ev.roundCode) && (
             <>
               <View
                 style={[
@@ -1861,7 +2290,12 @@ export default function TicketDetailsScreen({
                 <Text
                   style={[
                     styles.extraInfoTitle,
-                    { color: labelGrayColor },
+                    {
+                      color:
+                        ev.isYahtzee || ev.isIndianPoker
+                          ? (isDark ? '#589BD8' : '#3E75C4')
+                          : labelGrayColor,
+                    },
                   ]}
                 >
                   Informations supplémentaires
@@ -1875,6 +2309,8 @@ export default function TicketDetailsScreen({
         </TouchableOpacity>
       );
     })}
+      </View>
+    </View>
   </Animated.ScrollView>
 
   {/* ================================================================== */ }
@@ -1887,7 +2323,7 @@ export default function TicketDetailsScreen({
           styles.fixedFooter,
           {
             bottom: bottomBarHeight,
-            backgroundColor: cardSurfaceBg || (isDark ? '#373F42' : '#FFFFFF'),
+            backgroundColor: footerSurfaceBg,
           },
         ]}
       >
@@ -1911,7 +2347,7 @@ export default function TicketDetailsScreen({
                   { color: currentTheme?.cashoutButton?.text || '#FFFFFF' },
                 ]}
               >
-                Vendre pour {sellPriceFormatted} ₣
+                {t('ticket.sellFor', { amount: `${sellPriceFormatted} ₣` })}
               </Text>
             </TouchableOpacity>
           )}
@@ -1943,7 +2379,7 @@ export default function TicketDetailsScreen({
                 },
               ]}
             >
-              Dupliquer le coupon de pari
+              {t('ticket.duplicateCoupon')}
             </Text>
           </TouchableOpacity>
         </View>
@@ -2006,7 +2442,7 @@ export default function TicketDetailsScreen({
                 marginBottom: 10,
               }}
             >
-              Pari № {ticketNumber}
+              {t('ticket.betNumber', { id: ticketNumber })}
             </Text>
 
             {/* Liste des événements pour modifier chaque événement individuellement */}
@@ -2021,7 +2457,10 @@ export default function TicketDetailsScreen({
                     textTransform: 'uppercase',
                   }}
                 >
-                  Modifier un événement individuellement ({completedEventsCount}/{matchEventsTotal} terminés)
+                  {t('ticket.editSingleTitle', {
+                    done: completedEventsCount,
+                    total: matchEventsTotal,
+                  })}
                 </Text>
                 {nonBonusEvents.map((evItem, idx) => {
                   const isEvGain = evItem.status === 'Gain' || evItem.status === 'gagne';
@@ -2126,7 +2565,7 @@ export default function TicketDetailsScreen({
                   color: payeColor,
                 }}
               >
-                Modifier tous les événements (Statuts & Scores)
+                {t('ticket.editAllEvents')}
               </Text>
               <Ionicons name="options-outline" size={21} color={payeColor} />
             </TouchableOpacity>
@@ -2153,7 +2592,7 @@ export default function TicketDetailsScreen({
                     color: accepteColor,
                   }}
                 >
-                  Réinitialiser tout en Accepté (0 sur {matchEventsTotal} terminés)
+                  {t('ticket.resetAllAccepted', { total: matchEventsTotal })}
                 </Text>
                 <Ionicons name="refresh-outline" size={20} color={accepteColor} />
               </TouchableOpacity>
@@ -2180,7 +2619,7 @@ export default function TicketDetailsScreen({
                   color: valueWhiteColor,
                 }}
               >
-                Dupliquer le coupon
+                {t('ticket.duplicateShort')}
               </Text>
               <Ionicons name="copy-outline" size={20} color={labelGrayColor} />
             </TouchableOpacity>
@@ -2210,7 +2649,7 @@ export default function TicketDetailsScreen({
                   color: valueWhiteColor,
                 }}
               >
-                Copier le numéro de coupon
+                {t('ticket.copyNumber')}
               </Text>
               <Ionicons name="clipboard-outline" size={20} color={labelGrayColor} />
             </TouchableOpacity>
@@ -2230,7 +2669,7 @@ export default function TicketDetailsScreen({
                   color: labelGrayColor,
                 }}
               >
-                Fermer
+                {t('common.close')}
               </Text>
             </TouchableOpacity>
           </View>
@@ -2274,16 +2713,16 @@ const styles = StyleSheet.create({
 
   // 1. Barre d'En-tête Supérieure (Informations sur le pari)
   header: {
-    height: 40,
+    height: 44,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 22,
+    paddingHorizontal: 16,
     position: 'relative',
   },
   headerBtn: {
-    width: 28,
-    height: 40,
+    width: 30,
+    height: 44,
     justifyContent: 'center',
     alignItems: 'flex-start',
     zIndex: 2,
@@ -2293,13 +2732,13 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    height: 40,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 1,
   },
   headerTitle: {
-    fontSize: 16.5,
+    fontSize: 16,
     fontWeight: '500',
     textAlign: 'center',
     letterSpacing: -0.2,
@@ -2312,7 +2751,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'flex-end',
-    gap: 24,
+    gap: 18,
     zIndex: 2,
   },
   headerActionBtn: {
@@ -2343,54 +2782,54 @@ const styles = StyleSheet.create({
 
   // 2. Bloc Résumé du Ticket
   summaryCard: {
-    paddingTop: 6,
-    borderBottomLeftRadius: 14,
-    borderBottomRightRadius: 14,
+    paddingTop: 4,
+    borderBottomLeftRadius: 0,
+    borderBottomRightRadius: 0,
     marginBottom: 0,
   },
   summaryHeaderRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    paddingHorizontal: 16,
-    paddingBottom: 12,
+    paddingHorizontal: 14,
+    paddingBottom: 11,
   },
   avatarWrap: {
     position: 'relative',
-    width: 52,
-    height: 52,
-    marginRight: 9,
-    marginTop: 2,
+    width: 46,
+    height: 46,
+    marginRight: 10,
+    marginTop: 1,
   },
   avatarCircle: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
+    width: 46,
+    height: 46,
+    borderRadius: 23,
     justifyContent: 'center',
     alignItems: 'center',
   },
   avatarIcon: {
-    width: 26,
-    height: 26,
+    width: 22,
+    height: 22,
   },
   avatarIconPoker: {
-    width: 26,
-    height: 26,
+    width: 22,
+    height: 22,
   },
   avatarIconFifa: {
-    width: 28,
-    height: 19,
+    width: 24,
+    height: 16,
   },
   avatarIconCombine: {
-    width: 25,
-    height: 25,
+    width: 21,
+    height: 21,
   },
   statusMiniDot: {
     position: 'absolute',
-    bottom: -2,
+    bottom: -1,
     right: -1,
-    width: 18,
-    height: 18,
-    borderRadius: 9,
+    width: 17,
+    height: 17,
+    borderRadius: 8.5,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -2400,49 +2839,49 @@ const styles = StyleSheet.create({
     paddingRight: 8,
   },
   summaryDateText: {
-    fontSize: 13,
+    fontSize: 12.5,
     lineHeight: 16,
     fontWeight: '400',
-    marginBottom: 2,
+    marginBottom: 1.5,
   },
   summaryTypeText: {
-    fontSize: 19.5,
-    lineHeight: 23,
+    fontSize: 18,
+    lineHeight: 21,
     fontWeight: '600',
-    marginBottom: 4,
+    marginBottom: 2.5,
   },
   summaryNumberText: {
-    fontSize: 12.5,
+    fontSize: 12,
     lineHeight: 15,
-    fontWeight: '400',
+    fontWeight: '500',
   },
 
-  // Badge Ligue / Principaux événements
+  // Badge Ligue / Principaux événements (forme & couleur exactes alignées sur les captures 1xBet)
   leagueBadge: {
-    backgroundColor: '#596EF6',
+    backgroundColor: '#566BF6',
     borderRadius: 6,
     paddingHorizontal: 8,
     paddingVertical: 3,
     alignSelf: 'flex-start',
-    marginTop: 1,
+    marginTop: 2,
   },
   cardCornerLeagueBadge: {
     position: 'absolute',
-    top: 8,
-    right: 10,
-    backgroundColor: '#596EF6',
+    top: 10,
+    right: 12,
+    backgroundColor: '#566BF6',
     borderRadius: 6,
-    paddingHorizontal: 7.5,
-    paddingVertical: 2.5,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
     zIndex: 5,
   },
   leagueBadgeText: {
     color: '#FFFFFF',
-    fontSize: 10.5,
-    fontWeight: '700',
+    fontSize: 11,
+    fontWeight: '600',
   },
 
-  // 3. Bloc Financier (rythme vertical compact ~26px d'axe à axe)
+  // 3. Bloc Financier (rythme vertical compact ~24px d'axe à axe)
   thinDivider: {
     height: StyleSheet.hairlineWidth,
     marginHorizontal: 0,
@@ -2450,10 +2889,10 @@ const styles = StyleSheet.create({
     marginBottom: 0,
   },
   financialBlockContainer: {
-    paddingHorizontal: 16,
-    paddingTop: 8,
-    paddingBottom: 9,
-    gap: 5,
+    paddingHorizontal: 14,
+    paddingTop: 9,
+    paddingBottom: 12,
+    gap: 6,
   },
   financialRow: {
     flexDirection: 'row',
@@ -2463,17 +2902,17 @@ const styles = StyleSheet.create({
   },
   financialLabel: {
     fontSize: 14.5,
-    lineHeight: 18,
+    lineHeight: 19,
     fontWeight: '400',
   },
   financialValueBold: {
     fontSize: 15,
-    lineHeight: 18,
+    lineHeight: 19,
     fontWeight: '500',
   },
   financialValueStatus: {
     fontSize: 15,
-    lineHeight: 18,
+    lineHeight: 19,
     fontWeight: '500',
   },
 
@@ -2489,36 +2928,48 @@ const styles = StyleSheet.create({
   },
   eventsCountText: {
     fontSize: 15,
-    lineHeight: 18,
+    lineHeight: 19,
     fontWeight: '500',
   },
   eventsFinishedText: {
     fontSize: 15,
-    lineHeight: 18,
+    lineHeight: 19,
     fontWeight: '500',
   },
 
-  // 4. Carte d'Événement (bord à bord sur le séparateur interne)
+  // 4. Conteneur arrondi supérieur des cartes d'événements + Carte d'Événement
+  eventsTrayOuter: {
+    flexGrow: 1,
+    width: '100%',
+  },
+  eventsTrayInner: {
+    flexGrow: 1,
+    width: '100%',
+    borderTopLeftRadius: 18,
+    borderTopRightRadius: 18,
+    paddingTop: 8,
+  },
   eventCard: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#FFFF?FF',
     borderRadius: 14,
     marginHorizontal: 8,
-    marginTop: 8,
+    marginTop: 0,
+    marginBottom: 8,
     overflow: 'hidden',
     position: 'relative',
   },
   eventCardTopPad: {
     paddingHorizontal: 12,
-    paddingTop: 11,
+    paddingTop: 10,
   },
   cardCornerLiveBadge: {
     position: 'absolute',
-    top: 8,
-    right: 10,
-    backgroundColor: '#E51B2E',
-    borderRadius: 5,
-    paddingHorizontal: 6.5,
-    paddingVertical: 2,
+    top: 10,
+    right: 12,
+    backgroundColor: '#F7413A',
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
     flexDirection: 'row',
     alignItems: 'center',
     zIndex: 5,
@@ -2540,12 +2991,12 @@ const styles = StyleSheet.create({
     height: 24,
     justifyContent: 'center',
     alignItems: 'center',
-    marginRight: 10,
-    marginTop: 2,
+    marginRight: 9,
+    marginTop: 1,
   },
   eventSportIcon: {
-    width: 22,
-    height: 22,
+    width: 24,
+    height: 16,
     tintColor: '#98A0A3',
   },
   eventPokerIcon: {
@@ -2559,16 +3010,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   eventLeagueText: {
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '400',
     color: '#5C748B',
-    lineHeight: 16.5,
+    lineHeight: 15.5,
   },
   eventDateText: {
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '400',
     color: '#5C748B',
-    marginTop: 2,
+    marginTop: 1.5,
   },
 
   // Carte Bonus (detail.mp4 00:05)
@@ -2638,7 +3089,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 14,
+    marginTop: 11,
   },
   teamLeftContainer: {
     flex: 1,
@@ -2652,11 +3103,11 @@ const styles = StyleSheet.create({
     paddingRight: 8,
   },
   teamNameLeft: {
-    fontSize: 14.5,
+    fontSize: 13.5,
     fontWeight: '500',
     color: '#082C4C',
     textAlign: 'right',
-    lineHeight: 18,
+    lineHeight: 16.5,
   },
   teamRightContainer: {
     flex: 1,
@@ -2670,31 +3121,43 @@ const styles = StyleSheet.create({
     paddingLeft: 8,
   },
   teamNameRight: {
-    fontSize: 14.5,
+    fontSize: 13.5,
     fontWeight: '500',
     color: '#082C4C',
     textAlign: 'left',
-    lineHeight: 18,
+    lineHeight: 16.5,
   },
   vsText: {
-    fontSize: 18.5,
-    fontWeight: '600',
+    fontSize: 17.5,
+    fontWeight: '500',
     color: '#082C4C',
     marginHorizontal: 10,
   },
   mainScoreText: {
-    fontSize: 18.5,
-    fontWeight: '600',
+    fontSize: 17.5,
+    fontWeight: '500',
     color: '#082C4C',
     marginHorizontal: 10,
   },
   detailScoreBelowText: {
-    fontSize: 12.5,
+    fontSize: 12,
     color: '#5C748B',
     fontWeight: '400',
     textAlign: 'center',
-    marginTop: 14,
-    marginBottom: 11,
+    marginTop: 10,
+    marginBottom: 9,
+  },
+  yahtzeeResultSummaryBox: {
+    alignItems: 'center',
+    marginTop: 12,
+    marginBottom: 10,
+    gap: 2,
+  },
+  yahtzeeResultLine: {
+    fontSize: 12.5,
+    fontWeight: '400',
+    textAlign: 'center',
+    lineHeight: 17.5,
   },
 
   // Zone outright / vainqueur
@@ -2721,24 +3184,24 @@ const styles = StyleSheet.create({
   eventFooterBox: {
     width: '100%',
     paddingHorizontal: 13,
-    paddingTop: 10,
-    paddingBottom: 11,
+    paddingTop: 8,
+    paddingBottom: 9,
   },
   eventMarketRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 8,
+    marginBottom: 5,
   },
   eventMarketName: {
-    fontSize: 14.5,
+    fontSize: 13.5,
     fontWeight: '600',
     color: '#082C4C',
     flex: 1,
     marginRight: 10,
   },
   eventOddText: {
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '600',
     color: '#082C4C',
   },
@@ -2746,15 +3209,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 8,
+    marginBottom: 5,
   },
   eventLiveLabel: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '400',
     color: '#5C748B',
   },
   eventLiveTimeValue: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '500',
     color: '#082C4C',
   },
@@ -2764,22 +3227,22 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   eventStatusLabel: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '400',
     color: '#5C748B',
   },
   eventStatusValue: {
-    fontSize: 14.5,
+    fontSize: 13.5,
     fontWeight: '500',
     color: '#4A83C4',
   },
 
-  // Badge • En direct (Résumé & Carte)
+  // Badge • En direct (Résumé & Carte — exactement conforme à yahtzee1.jpg & IndianPoker)
   liveRedBadge: {
-    backgroundColor: '#E51B2E',
-    borderRadius: 5,
-    paddingHorizontal: 6.5,
-    paddingVertical: 2,
+    backgroundColor: '#F7413A',
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
@@ -2790,10 +3253,10 @@ const styles = StyleSheet.create({
     height: 3.5,
     borderRadius: 1.75,
     backgroundColor: '#FFFFFF',
-    marginRight: 4,
+    marginRight: 4.5,
   },
   liveRedBadgeText: {
-    fontSize: 10.5,
+    fontSize: 11,
     fontWeight: '600',
     color: '#FFFFFF',
   },
@@ -2815,7 +3278,7 @@ const styles = StyleSheet.create({
     color: '#082C4C',
   },
 
-  // 6. Barre d'Action Inférieure ("Dupliquer le coupon de pari" bleu doux #D3E9F9)
+  // 6. Barre d'Action Inférieure ("Dupliquer le coupon de pari" — dégagée au-dessus du badge circulaire Coupon)
   fixedFooter: {
     position: 'absolute',
     left: 0,
@@ -2824,8 +3287,8 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 16,
     borderTopRightRadius: 16,
     paddingHorizontal: 14,
-    paddingTop: 10,
-    paddingBottom: 10,
+    paddingTop: 12,
+    paddingBottom: 26,
     gap: 9,
     zIndex: 100,
     shadowColor: '#000000',

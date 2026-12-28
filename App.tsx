@@ -93,45 +93,88 @@ class AppErrorBoundary extends React.Component<
 }
 
 /**
- * Empêche NativeSafeAreaProvider.web d'ajouter le déficit `(rect.bottom - window.innerHeight)`
- * (~59pt en PWA iOS black-translucent) sur `insets.bottom` lorsque `#root` occupe la vraie hauteur écran.
+ * Normalise strictement les safe-area insets sur Web (iOS Safari / PWA & Android / Desktop) :
+ * 1. Empêche le bug de `NativeSafeAreaProvider.web` qui calcule `windowInsets.top - rect.top` :
+ *    lorsque le clavier virtuel iOS ou un défilement visuel décale `rect.top` en négatif (ex: -350px),
+ *    `providerInsets.top` explosait à ~400px et poussait tout l'en-tête au milieu de l'écran.
+ * 2. Empêche le déficit `(rect.bottom - window.innerHeight)` (~59pt en PWA iOS black-translucent)
+ *    d'être ajouté sur `insets.bottom` lorsque `#root` occupe la vraie hauteur écran.
  */
+const MAX_WEB_TOP_INSET = 68;
+const MAX_WEB_BOTTOM_INSET = 44;
+const MAX_WEB_SIDE_INSET = 68;
+
 function WebSafeAreaNormalizer({ children }: { children: React.ReactNode }) {
   const providerInsets = useSafeAreaInsets();
   const [cssInsets, setCssInsets] = React.useState(() => probeCssEnvSafeInsets());
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
-    let timer: ReturnType<typeof setTimeout> | null = null;
+    let timer1: ReturnType<typeof setTimeout> | null = null;
+    let timer2: ReturnType<typeof setTimeout> | null = null;
     const refresh = () => {
       setCssInsets(probeCssEnvSafeInsets());
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(() => setCssInsets(probeCssEnvSafeInsets()), 80);
+      if (timer1) clearTimeout(timer1);
+      if (timer2) clearTimeout(timer2);
+      timer1 = setTimeout(() => setCssInsets(probeCssEnvSafeInsets()), 80);
+      timer2 = setTimeout(() => setCssInsets(probeCssEnvSafeInsets()), 260);
     };
     refresh();
     window.addEventListener('resize', refresh);
     window.addEventListener('orientationchange', refresh);
     window.addEventListener('pageshow', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    document.addEventListener('focusout', refresh, true);
+    window.visualViewport?.addEventListener('resize', refresh);
     return () => {
-      if (timer) clearTimeout(timer);
+      if (timer1) clearTimeout(timer1);
+      if (timer2) clearTimeout(timer2);
       window.removeEventListener('resize', refresh);
       window.removeEventListener('orientationchange', refresh);
       window.removeEventListener('pageshow', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+      document.removeEventListener('focusout', refresh, true);
+      window.visualViewport?.removeEventListener('resize', refresh);
     };
   }, []);
 
   const normalizedInsets = React.useMemo(() => {
-    if (Platform.OS !== 'web' || !isIOSWeb()) {
+    if (Platform.OS !== 'web') {
       return providerInsets;
     }
+
+    const safeProviderTop =
+      providerInsets.top >= 0 && providerInsets.top <= MAX_WEB_TOP_INSET
+        ? providerInsets.top
+        : 0;
+    const safeCssTop = Math.min(Math.max(0, cssInsets.top), MAX_WEB_TOP_INSET);
+    // Sur iOS/Web, la vérité matérielle provient de CSS env(safe-area-inset-top) (insensible à rect.top < 0)
+    const nextTop = safeCssTop > 0 ? safeCssTop : safeProviderTop;
+
+    const safeCssBottom = Math.min(Math.max(0, cssInsets.bottom), MAX_WEB_BOTTOM_INSET);
+    const safeProviderBottom =
+      providerInsets.bottom >= 0 && providerInsets.bottom <= MAX_WEB_BOTTOM_INSET
+        ? providerInsets.bottom
+        : 0;
     const isStandalone = isIOSStandalonePwa();
-    const nextTop = Math.max(providerInsets.top, cssInsets.top);
     const nextBottom =
-      isStandalone && providerInsets.bottom > cssInsets.bottom
-        ? cssInsets.bottom
-        : providerInsets.bottom;
-    const nextLeft = Math.max(providerInsets.left, cssInsets.left);
-    const nextRight = Math.max(providerInsets.right, cssInsets.right);
+      isIOSWeb() && isStandalone
+        ? (safeCssBottom > 0 ? safeCssBottom : safeProviderBottom)
+        : Math.min(Math.max(safeCssBottom, safeProviderBottom), MAX_WEB_BOTTOM_INSET);
+
+    const safeCssLeft = Math.min(Math.max(0, cssInsets.left), MAX_WEB_SIDE_INSET);
+    const safeCssRight = Math.min(Math.max(0, cssInsets.right), MAX_WEB_SIDE_INSET);
+    const safeProviderLeft =
+      providerInsets.left >= 0 && providerInsets.left <= MAX_WEB_SIDE_INSET
+        ? providerInsets.left
+        : 0;
+    const safeProviderRight =
+      providerInsets.right >= 0 && providerInsets.right <= MAX_WEB_SIDE_INSET
+        ? providerInsets.right
+        : 0;
+    const nextLeft = safeCssLeft > 0 ? safeCssLeft : safeProviderLeft;
+    const nextRight = safeCssRight > 0 ? safeCssRight : safeProviderRight;
+
     if (
       nextTop === providerInsets.top &&
       nextBottom === providerInsets.bottom &&
@@ -187,39 +230,104 @@ export default function App() {
   useIsomorphicLayoutEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
     let rafId: number | null = null;
+    let resetTimer1: ReturnType<typeof setTimeout> | null = null;
+    let resetTimer2: ReturnType<typeof setTimeout> | null = null;
+
+    const isAnyEditableFocused = () => {
+      const active = document.activeElement as HTMLElement | null;
+      if (!active) return false;
+      return (
+        active.tagName === 'INPUT' ||
+        active.tagName === 'TEXTAREA' ||
+        active.isContentEditable
+      );
+    };
+
+    const resetRootScroll = () => {
+      if (isAnyEditableFocused()) return;
+      if (window.scrollY !== 0 || window.scrollX !== 0) {
+        window.scrollTo(0, 0);
+      }
+      if (document.documentElement && document.documentElement.scrollTop !== 0) {
+        document.documentElement.scrollTop = 0;
+      }
+      if (document.body && document.body.scrollTop !== 0) {
+        document.body.scrollTop = 0;
+      }
+    };
+
     const syncViewport = () => {
       syncIOSStandaloneViewportHeight();
+      resetRootScroll();
       if (rafId != null && typeof cancelAnimationFrame === 'function') {
         cancelAnimationFrame(rafId);
       }
       if (typeof requestAnimationFrame === 'function') {
-        rafId = requestAnimationFrame(() => syncIOSStandaloneViewportHeight());
+        rafId = requestAnimationFrame(() => {
+          syncIOSStandaloneViewportHeight();
+          resetRootScroll();
+        });
       }
     };
+
+    const handleFocusOut = () => {
+      if (resetTimer1) clearTimeout(resetTimer1);
+      if (resetTimer2) clearTimeout(resetTimer2);
+      resetTimer1 = setTimeout(syncViewport, 60);
+      resetTimer2 = setTimeout(syncViewport, 280);
+    };
+
+    const handleWindowScroll = () => {
+      resetRootScroll();
+    };
+
     syncViewport();
     window.addEventListener('resize', syncViewport);
     window.addEventListener('orientationchange', syncViewport);
     window.addEventListener('pageshow', syncViewport);
+    window.addEventListener('scroll', handleWindowScroll, { passive: true });
     document.addEventListener('visibilitychange', syncViewport);
+    document.addEventListener('focusout', handleFocusOut, true);
+    window.visualViewport?.addEventListener('resize', syncViewport);
+    window.visualViewport?.addEventListener('scroll', handleWindowScroll);
     return () => {
       if (rafId != null && typeof cancelAnimationFrame === 'function') {
         cancelAnimationFrame(rafId);
       }
+      if (resetTimer1) clearTimeout(resetTimer1);
+      if (resetTimer2) clearTimeout(resetTimer2);
       window.removeEventListener('resize', syncViewport);
       window.removeEventListener('orientationchange', syncViewport);
       window.removeEventListener('pageshow', syncViewport);
+      window.removeEventListener('scroll', handleWindowScroll);
       document.removeEventListener('visibilitychange', syncViewport);
+      document.removeEventListener('focusout', handleFocusOut, true);
+      window.visualViewport?.removeEventListener('resize', syncViewport);
+      window.visualViewport?.removeEventListener('scroll', handleWindowScroll);
     };
   }, []);
 
   useEffect(() => {
     if (Platform.OS === 'web' && typeof document !== 'undefined') {
+      // Garantir viewport-fit=cover + absence de zoom auto iOS Safari sur tous les iPhones (dev & prod)
+      let viewportMeta = document.querySelector('meta[name="viewport"]');
+      if (!viewportMeta) {
+        viewportMeta = document.createElement('meta');
+        viewportMeta.setAttribute('name', 'viewport');
+        document.head.appendChild(viewportMeta);
+      }
+      const desiredViewport =
+        'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, shrink-to-fit=no, viewport-fit=cover';
+      if (viewportMeta.getAttribute('content') !== desiredViewport) {
+        viewportMeta.setAttribute('content', desiredViewport);
+      }
+
       const fontId = 'google-font-roboto';
       if (!document.getElementById(fontId)) {
         const link = document.createElement('link');
         link.id = fontId;
         link.rel = 'stylesheet';
-        link.href = 'https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap';
+        link.href = 'https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;600;700&display=swap';
         document.head.appendChild(link);
       }
 
@@ -284,10 +392,13 @@ export default function App() {
           html, body, #root {
             width: 100% !important;
             height: var(--app-full-height, 100%) !important;
+            height: var(--app-full-height, 100dvh) !important;
             margin: 0 !important;
             padding: 0 !important;
             overflow: hidden !important;
             overflow-x: hidden !important;
+            -webkit-text-size-adjust: 100% !important;
+            text-size-adjust: 100% !important;
           }
           html[data-ios-pwa-full="1"],
           html[data-ios-pwa-full="1"] body,

@@ -9,6 +9,8 @@ import {
   revokeSession,
   updatePermissions,
   updateUserPassword,
+  restoreUsers,
+  exportBackup,
 } from '../controllers/adminController';
 import { authMiddleware, requireAdmin } from '../middleware/authMiddleware';
 
@@ -20,7 +22,9 @@ router.use(requireAdmin);
 
 // Endpoints d'administration à distance
 router.get('/users', listUsers);
+router.get('/backup', exportBackup);
 router.post('/create-user', createUser);
+router.post('/restore-users', restoreUsers);
 router.post('/block-user', blockUser);
 router.post('/delete-user', deleteUser);
 router.delete('/delete-user', deleteUser);

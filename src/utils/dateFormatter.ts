@@ -555,6 +555,22 @@ export const getEventDurationSeconds = (event?: any): number => {
   const gameCat = String(event.gameCategory || '').toLowerCase();
   const allText = `${sportUpper} ${leagueUpper} ${gameCat}`;
 
+  // 0. Yahtzee. Poker d'as & Cyber Poker. IndianPoker (1 minute par manche)
+  if (
+    Boolean(event.isYahtzee) ||
+    Boolean(event.isIndianPoker) ||
+    gameCat === 'yahtzee' ||
+    gameCat === 'indianpoker' ||
+    allText.includes('YAHTZEE') ||
+    allText.includes("POKER D'AS") ||
+    allText.includes('POKER D’AS') ||
+    allText.includes('INDIANPOKER') ||
+    allText.includes('INDIAN POKER') ||
+    allText.includes('CYBER POKER')
+  ) {
+    return 60;
+  }
+
   // 1. TvBet / POKER
   if (allText.includes('POKER') || allText.includes('TVBET')) {
     return 300; // 5 minutes pour un tour de TvBet Poker

@@ -14,7 +14,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY package*.json .npmrc ./
 
 # Installation propre avec gestion des peer-deps React Native / Expo
-RUN npm install --legacy-peer-deps
+RUN npm install --legacy-peer-deps --no-audit --no-fund
 
 # Copie du code source complet
 COPY . .

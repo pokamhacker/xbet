@@ -45,6 +45,8 @@ export function mapCouponToDbPayload(coupon: BetSlip, userId: string) {
       round_code: e.roundCode || null,
       poker_result: e.pokerResult ? JSON.stringify(e.pokerResult) : null,
       mk_result: e.mkResult ? JSON.stringify(e.mkResult) : null,
+      yahtzee_result: e.yahtzeeResult ? JSON.stringify(e.yahtzeeResult) : null,
+      indian_poker_result: e.indianPokerResult ? JSON.stringify(e.indianPokerResult) : null,
     })),
   };
 }
@@ -66,39 +68,123 @@ export function mapDbRecordToCoupon(dbBet: any): BetSlip {
         mkResult = typeof it.mk_result === 'string' ? JSON.parse(it.mk_result) : it.mk_result;
       } catch (e) {}
     }
+    let yahtzeeResult = undefined;
+    if (it.yahtzee_result) {
+      try {
+        yahtzeeResult =
+          typeof it.yahtzee_result === 'string' ? JSON.parse(it.yahtzee_result) : it.yahtzee_result;
+      } catch (e) {}
+    }
+    let indianPokerResult = undefined;
+    if (it.indian_poker_result) {
+      try {
+        indianPokerResult =
+          typeof it.indian_poker_result === 'string'
+            ? JSON.parse(it.indian_poker_result)
+            : it.indian_poker_result;
+      } catch (e) {}
+    }
 
     const sportCategory = it.sport_category || 'Football';
+    const isIndianPoker =
+      it.game_category === 'indianpoker' ||
+      it.badge === 'INDIANPOKER' ||
+      Boolean(indianPokerResult) ||
+      sportCategory.toLowerCase().includes('indianpoker') ||
+      sportCategory.toLowerCase().includes('indian poker') ||
+      (it.tournament_name &&
+        (it.tournament_name.toLowerCase().includes('indianpoker') ||
+          it.tournament_name.toLowerCase().includes('indian poker')));
+    const isYahtzee =
+      !isIndianPoker &&
+      (it.game_category === 'yahtzee' ||
+        it.badge === 'YAHTZEE' ||
+        sportCategory.toLowerCase().includes('yahtzee') ||
+        (it.tournament_name &&
+          (it.tournament_name.toLowerCase().includes('yahtzee') ||
+            it.tournament_name.toLowerCase().includes("poker d'as"))));
     const isPoker =
-      it.game_category === 'poker' ||
-      sportCategory.toLowerCase().includes('poker') ||
-      (it.tournament_name && it.tournament_name.toLowerCase().includes('poker')) ||
-      it.badge === 'POKE';
+      !isIndianPoker &&
+      !isYahtzee &&
+      (it.game_category === 'poker' ||
+        sportCategory.toLowerCase().includes('poker') ||
+        (it.tournament_name && it.tournament_name.toLowerCase().includes('poker')) ||
+        it.badge === 'POKE');
 
     return {
       id: it.id,
-      sport: isPoker ? 'Cyber-Sport' : sportCategory,
-      league: it.tournament_name || (isPoker ? 'TvBet. POKER' : 'Matchs amicaux'),
+      sport: isIndianPoker
+        ? 'Cyber Poker'
+        : isYahtzee
+          ? 'Yahtzee'
+          : isPoker
+            ? 'Cyber-Sport'
+            : sportCategory,
+      league:
+        it.tournament_name ||
+        (isIndianPoker
+          ? 'Cyber Poker. IndianPoker'
+          : isYahtzee
+            ? "Yahtzee. Poker d'as"
+            : isPoker
+              ? 'TvBet. POKER'
+              : 'Matchs amicaux'),
       date: it.event_date || it.start_date || dbBet.created_at || '24.09.2026 (08:00)',
       startDate: it.start_date || it.event_date || dbBet.created_at,
       matchTime: it.match_time,
       matchDate: it.match_date,
-      homeTeam: { name: it.home_team || (isPoker ? 'Main 1' : 'Équipe A') },
-      awayTeam: { name: it.away_team || (isPoker ? 'Main 6' : 'Équipe B') },
+      homeTeam: {
+        name:
+          it.home_team ||
+          (isIndianPoker ? 'Joueur 1' : isYahtzee ? 'Player 1' : isPoker ? 'Main 1' : 'Équipe A'),
+      },
+      awayTeam: {
+        name:
+          it.away_team ||
+          (isIndianPoker ? 'Joueur 2' : isYahtzee ? 'Player 2' : isPoker ? 'Main 6' : 'Équipe B'),
+      },
       prediction: it.prediction,
       odd: Number(it.odds),
       status: it.status || 'Accepté',
       actualScore: it.final_score || undefined,
-      gameCategory: isPoker ? 'poker' : it.game_category || 'sports',
-      badge: it.badge || (isPoker ? 'POKE' : undefined),
+      gameCategory: isIndianPoker
+        ? 'indianpoker'
+        : isYahtzee
+          ? 'yahtzee'
+          : isPoker
+            ? 'poker'
+            : it.game_category || 'sports',
+      isIndianPoker: isIndianPoker || undefined,
+      isYahtzee: isYahtzee || undefined,
+      badge:
+        it.badge ||
+        (isIndianPoker ? 'INDIANPOKER' : isYahtzee ? 'YAHTZEE' : isPoker ? 'POKE' : undefined),
       roundCode: it.round_code,
       pokerResult,
       mkResult,
+      yahtzeeResult,
+      indianPokerResult,
     };
   });
 
-  const isPokerCoupon =
-    dbBet.game_category === 'poker' ||
-    events.some((e) => e.gameCategory === 'poker' || (e.league && e.league.toLowerCase().includes('poker')));
+  const allIndianPokerCoupon =
+    (events.length > 0 && events.every((e) => e.gameCategory === 'indianpoker' || e.isIndianPoker)) ||
+    (events.length === 0 && dbBet.game_category === 'indianpoker');
+  const allYahtzeeCoupon =
+    !allIndianPokerCoupon &&
+    ((events.length > 0 && events.every((e) => e.gameCategory === 'yahtzee' || e.isYahtzee)) ||
+      (events.length === 0 && dbBet.game_category === 'yahtzee'));
+  const allPokerCoupon =
+    !allIndianPokerCoupon &&
+    !allYahtzeeCoupon &&
+    ((events.length > 0 &&
+      events.every(
+        (e) =>
+          !e.isIndianPoker &&
+          !e.isYahtzee &&
+          (e.gameCategory === 'poker' || (e.league && e.league.toLowerCase().includes('tvbet')))
+      )) ||
+      (events.length === 0 && dbBet.game_category === 'poker'));
 
   return {
     id: dbBet.id || dbBet.ticket_number,
@@ -116,7 +202,13 @@ export function mapDbRecordToCoupon(dbBet: any): BetSlip {
     potentialPayout: Number(dbBet.potential_gains),
     actualPayout: Number(dbBet.actual_gains) || 0,
     status: dbBet.status || 'Accepté',
-    gameCategory: isPokerCoupon ? 'poker' : dbBet.game_category || 'sports',
+    gameCategory: allIndianPokerCoupon
+      ? 'indianpoker'
+      : allYahtzeeCoupon
+        ? 'yahtzee'
+        : allPokerCoupon
+          ? 'poker'
+          : dbBet.game_category || 'sports',
     drawNumber: dbBet.draw_number || events[0]?.roundCode,
     roundCode: dbBet.round_code || events[0]?.roundCode,
     events,
@@ -182,14 +274,24 @@ export const betApiService = {
   },
 
   /**
-   * Mettre à jour le score et résultat d'un match
+   * Mettre à jour le score, le pronostic, la cote et le résultat d'un match
    */
   async updateBetScoreOnBackend(
     betId: string,
     eventId: string,
     score: string,
     itemStatus: BetStatus,
-    betStatus?: BetStatus
+    betStatus?: BetStatus,
+    extra?: {
+      prediction?: string;
+      odd?: number;
+      totalOdds?: number;
+      potentialPayout?: number;
+      actualPayout?: number;
+      itemIndex?: number;
+      homeTeam?: string;
+      awayTeam?: string;
+    }
   ): Promise<boolean> {
     try {
       const res = await fetch(`${API_BASE_URL}/${betId}/items/${eventId}`, {
@@ -199,6 +301,14 @@ export const betApiService = {
           final_score: score,
           item_status: itemStatus,
           bet_status: betStatus,
+          ...(extra?.prediction !== undefined ? { prediction: extra.prediction } : {}),
+          ...(extra?.odd !== undefined ? { odds: extra.odd } : {}),
+          ...(extra?.totalOdds !== undefined ? { bet_odds: extra.totalOdds } : {}),
+          ...(extra?.potentialPayout !== undefined ? { potential_gains: extra.potentialPayout } : {}),
+          ...(extra?.actualPayout !== undefined ? { actual_gains: extra.actualPayout } : {}),
+          ...(extra?.itemIndex !== undefined ? { item_index: extra.itemIndex } : {}),
+          ...(extra?.homeTeam !== undefined ? { home_team: extra.homeTeam } : {}),
+          ...(extra?.awayTeam !== undefined ? { away_team: extra.awayTeam } : {}),
         }),
       });
       return res.ok;

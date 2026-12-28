@@ -1,6 +1,9 @@
 import React from 'react';
+import { Image } from 'react-native';
 import Svg, { Path, Rect, G, Circle } from 'react-native-svg';
 import { useThemeStore } from '../../store/themeStore';
+
+const CVV1_COMBINE_ICON = require('../../../assets/icons/cvv1.png');
 
 export interface IconProps {
   size?: number;
@@ -356,3 +359,162 @@ export const TrophyCupIcon: React.FC<IconProps> = ({
     </Svg>
   );
 };
+
+// ============================================================================
+// 10. ICÔNE COMBINÉ DU JOUR (Asset officiel assets/icons/cvv1.png teinté)
+// ============================================================================
+export const DailyComboStackIcon: React.FC<IconProps & { cutoutColor?: string }> = ({
+  size = 20,
+  color = '#457EC2',
+}) => (
+  <Image
+    source={CVV1_COMBINE_ICON}
+    style={{ width: size, height: size, tintColor: color }}
+    resizeMode="contain"
+  />
+);
+
+// ============================================================================
+// 11. ICÔNE CRÉER UN COUPON 1xBet ÉTAT VIDE (2 barres de réglage horizontales)
+// ============================================================================
+export const SlidersEqualizerIcon: React.FC<IconProps> = ({
+  size = 20,
+  color = '#457EC2',
+}) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Path d="M3.8 8.5H13.5" stroke={color} strokeWidth={2.2} strokeLinecap="round" />
+    <Path d="M16.5 5.4V11.6" stroke={color} strokeWidth={2.4} strokeLinecap="round" />
+    <Path d="M16.5 8.5H20.2" stroke={color} strokeWidth={2.2} strokeLinecap="round" />
+    <Path d="M3.8 15.5H7.5" stroke={color} strokeWidth={2.2} strokeLinecap="round" />
+    <Path d="M7.5 12.4V18.6" stroke={color} strokeWidth={2.4} strokeLinecap="round" />
+    <Path d="M10.5 15.5H20.2" stroke={color} strokeWidth={2.2} strokeLinecap="round" />
+  </Svg>
+);
+
+// ============================================================================
+// 11B. ICÔNES MENU ACTIONS 1xBet EXACTES (Vidéo 00:03 & État vide 00:09)
+// ============================================================================
+export const OneXSaveActionIcon: React.FC<IconProps> = ({
+  size = 22,
+  color = '#4D7496',
+}) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Path
+      d="M12 4.2V14.4"
+      stroke={color}
+      strokeWidth={2.1}
+      strokeLinecap="round"
+    />
+    <Path
+      d="M7.6 10.1L12 14.5L16.4 10.1"
+      stroke={color}
+      strokeWidth={2.1}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <Path
+      d="M4.8 18.8H19.2"
+      stroke={color}
+      strokeWidth={2.1}
+      strokeLinecap="round"
+    />
+  </Svg>
+);
+
+export const OneXLoadActionIcon: React.FC<IconProps> = ({
+  size = 22,
+  color = '#4D7496',
+}) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Path
+      d="M12 14.5V4.3"
+      stroke={color}
+      strokeWidth={2.1}
+      strokeLinecap="round"
+    />
+    <Path
+      d="M7.6 8.6L12 4.2L16.4 8.6"
+      stroke={color}
+      strokeWidth={2.1}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <Path
+      d="M4.8 18.8H19.2"
+      stroke={color}
+      strokeWidth={2.1}
+      strokeLinecap="round"
+    />
+  </Svg>
+);
+
+export const OneXActionSlidersIcon: React.FC<IconProps> = ({
+  size = 22,
+  color = '#4D7496',
+}) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    {/* Ligne 1 (haut) : curseur droit */}
+    <Path d="M3.8 6.2H13.5" stroke={color} strokeWidth={1.95} strokeLinecap="round" />
+    <Path d="M16.8 3.9V8.5" stroke={color} strokeWidth={2.15} strokeLinecap="round" />
+    <Path d="M16.8 6.2H20.2" stroke={color} strokeWidth={1.95} strokeLinecap="round" />
+    {/* Ligne 2 (milieu) : curseur gauche */}
+    <Path d="M3.8 12H7.2" stroke={color} strokeWidth={1.95} strokeLinecap="round" />
+    <Path d="M7.2 9.7V14.3" stroke={color} strokeWidth={2.15} strokeLinecap="round" />
+    <Path d="M10.4 12H20.2" stroke={color} strokeWidth={1.95} strokeLinecap="round" />
+    {/* Ligne 3 (bas) : curseur centre-droit */}
+    <Path d="M3.8 17.8H11.4" stroke={color} strokeWidth={1.95} strokeLinecap="round" />
+    <Path d="M14.6 15.5V20.1" stroke={color} strokeWidth={2.15} strokeLinecap="round" />
+    <Path d="M14.6 17.8H20.2" stroke={color} strokeWidth={1.95} strokeLinecap="round" />
+  </Svg>
+);
+
+export const OneXOutlineShareArrowIcon: React.FC<IconProps> = ({
+  size = 22,
+  color = '#4D7496',
+}) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Path
+      d="M14.2 5.4L20.5 11L14.2 16.6V13.3C9.6 13.3 6.5 14.9 4.2 18.2C4.9 13.4 7.8 9.2 14.2 8.7V5.4Z"
+      stroke={color}
+      strokeWidth={1.9}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      fill="none"
+    />
+  </Svg>
+);
+
+// ============================================================================
+// 12. ICÔNE PARTAGER PLEINE 1xBet (Pill Partager du panneau Succès)
+// ============================================================================
+export const ForwardShareArrowIcon: React.FC<IconProps> = ({
+  size = 20,
+  color = '#457EC2',
+}) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Path
+      d="M14.2 5.2L21 11.2L14.2 17.2V13.6C9.5 13.6 6.2 15.2 3.8 18.6C4.7 13.7 7.6 9.3 14.2 8.7V5.2Z"
+      fill={color}
+      stroke={color}
+      strokeWidth={1.1}
+      strokeLinejoin="round"
+    />
+  </Svg>
+);
+
+// ============================================================================
+// 13. ICÔNE ENGRENAGE PARAMÈTRES 1xBet (Plein arrondi bleu)
+// ============================================================================
+export const SettingsGearFilledIcon: React.FC<IconProps> = ({
+  size = 20,
+  color = '#457EC2',
+}) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Path
+      fillRule="evenodd"
+      clipRule="evenodd"
+      d="M10.325 4.317C10.751 2.561 13.249 2.561 13.675 4.317C13.951 5.454 15.223 5.981 16.221 5.37C17.764 4.426 19.531 6.193 18.587 7.736C17.976 8.734 18.503 10.006 19.64 10.282C21.396 10.708 21.396 13.206 19.64 13.632C18.503 13.908 17.976 15.18 18.587 16.178C19.531 17.721 17.764 19.488 16.221 18.544C15.223 17.933 13.951 18.46 13.675 19.597C13.249 21.353 10.751 21.353 10.325 19.597C10.049 18.46 8.777 17.933 7.779 18.544C6.236 19.488 4.469 17.721 5.413 16.178C6.024 15.18 5.497 13.908 4.36 13.632C2.604 13.206 2.604 10.708 4.36 10.282C5.497 10.006 6.024 8.734 5.413 7.736C4.469 6.193 6.236 4.426 7.779 5.37C8.777 5.981 10.049 5.454 10.325 4.317ZM12 15.2A3.2 3.2 0 1 0 12 8.8A3.2 3.2 0 0 0 12 15.2Z"
+      fill={color}
+    />
+  </Svg>
+);

@@ -363,6 +363,7 @@ export const MatchMarketsScreen: React.FC<{ route?: any; navigation?: any }> = (
   const { addEvent, removeEvent } = useCouponStore();
   const {
     insets,
+    bottomTabBarHeight,
     isSmallDevice,
     isTablet,
     isLandscape,
@@ -559,14 +560,7 @@ export const MatchMarketsScreen: React.FC<{ route?: any; navigation?: any }> = (
   const textSecondary = isDark ? currentTheme.textSecondary || '#94A3B8' : '#5C7690';
   const dividerColor = isDark ? currentTheme.border || 'rgba(255,255,255,0.08)' : '#E8EEF3';
 
-  const androidBottomPad = Platform.OS === 'android' ? 12 : 0;
-  const bottomInset =
-    insets.bottom > 0
-      ? Math.max(insets.bottom, androidBottomPad)
-      : Platform.OS === 'ios'
-      ? 20
-      : androidBottomPad;
-  const bottomBarHeight = 56 + bottomInset;
+  const bottomBarHeight = bottomTabBarHeight;
   const topSafePad = getHeaderMatchSafePad(insets.top);
   useSyncTopSafeAreaColor('#03323C', true);
   const crestSize = isSmallDevice ? 46 : 52;

@@ -1,5 +1,22 @@
-import { MatchEvent, BetStatus, PokerRoundResult, MKRoundResult } from '../types/bet';
+import {
+  MatchEvent,
+  BetStatus,
+  PokerRoundResult,
+  MKRoundResult,
+  YahtzeeRoundResult,
+  IndianPokerRoundResult,
+} from '../types/bet';
 import { generateRealisticPokerDraw } from './pokerEngine';
+import {
+  isYahtzeeEvent,
+  generateYahtzeeDrawForPrediction,
+  normalizeYahtzeePredictionLabel,
+} from './yahtzeeEngine';
+import {
+  isIndianPokerEvent,
+  generateIndianPokerDrawForPrediction,
+  normalizeIndianPokerPredictionLabel,
+} from './indianPokerEngine';
 import { combineDateAndTime, getEventDurationSeconds, getEventLiveProgress } from './dateFormatter';
 
 export interface AdaptedEventResult {
@@ -8,6 +25,36 @@ export interface AdaptedEventResult {
   status: BetStatus;
   pokerResult?: PokerRoundResult;
   mkResult?: MKRoundResult;
+  yahtzeeResult?: YahtzeeRoundResult;
+  indianPokerResult?: IndianPokerRoundResult;
+}
+
+/** Hash déterministe avec finalizer avalanche (Murmur3) pour varier réellement chaque score FIFA */
+function hashMatchSeed(seed: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < seed.length; i += 1) {
+    h ^= seed.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b) >>> 0;
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35) >>> 0;
+  h ^= h >>> 16;
+  return h >>> 0;
+}
+
+function splitTotalIntoVariedHalves(
+  total: number,
+  seedVal: number,
+  salt: number
+): [number, number] {
+  if (total <= 0) return [0, 0];
+  if (total === 1) return ((seedVal + salt) & 1) === 0 ? [1, 0] : [0, 1];
+  const spread = Math.min(2, Math.floor(total / 2));
+  const rawOffset = (((seedVal >>> salt) % (spread * 2 + 1)) - spread);
+  const h1 = Math.max(0, Math.min(total, Math.floor(total / 2) + rawOffset));
+  return [h1, total - h1];
 }
 
 export type BetPeriodKey = 'regular' | 'first_half' | 'second_half';
@@ -260,14 +307,45 @@ export function adaptEventResultToPrediction(
     .trim();
   const lowerCore = corePred.toLowerCase();
 
+  // 0A. CAS INDIANPOKER (à vérifier AVANT Poker car "Cyber Poker. IndianPoker" contient "POKER")
+  if (isIndianPokerEvent(event)) {
+    const ipDraw = generateIndianPokerDrawForPrediction(
+      normalizeIndianPokerPredictionLabel(event.prediction),
+      isWin,
+      `${event.id || event.roundCode || 'indianpoker'}`
+    );
+    return {
+      actualScore: `${ipDraw.score1}:${ipDraw.score2}`,
+      status,
+      indianPokerResult: ipDraw,
+    };
+  }
+
+  // 0B. CAS YAHTZEE POKER D'AS (à vérifier impérativement AVANT Poker car "Poker d'as" contient "POKER")
+  if (isYahtzeeEvent(event)) {
+    const yahtzeeDraw = generateYahtzeeDrawForPrediction(
+      normalizeYahtzeePredictionLabel(event.prediction),
+      isWin,
+      `${event.id || event.roundCode || 'yahtzee'}`
+    );
+    return {
+      actualScore: `${yahtzeeDraw.score1}:${yahtzeeDraw.score2}`,
+      halftimeScore: yahtzeeDraw.diceLine,
+      status,
+      yahtzeeResult: yahtzeeDraw,
+    };
+  }
+
   // 1. CAS POKER (TVBet / Poker Hold'em)
   const isPoker =
-    event.gameCategory === 'poker' ||
-    (event.league && event.league.toUpperCase().includes('POKER')) ||
-    (event.sport && event.sport.toUpperCase().includes('POKER')) ||
-    lowerPred.includes('combinaison gagnante') ||
-    lowerPred.includes('carte haute') ||
-    lowerPred.includes('quinte');
+    !isYahtzeeEvent(event) &&
+    !isIndianPokerEvent(event) &&
+    (event.gameCategory === 'poker' ||
+      (event.league && event.league.toUpperCase().includes('POKER')) ||
+      (event.sport && event.sport.toUpperCase().includes('POKER')) ||
+      lowerPred.includes('combinaison gagnante') ||
+      lowerPred.includes('carte haute') ||
+      lowerPred.includes('quinte'));
 
   if (isPoker) {
     let combo = 'Carte haute';
@@ -318,6 +396,13 @@ export function adaptEventResultToPrediction(
   }
 
   // Helper pour construire l'objet AdaptedEventResult à partir des scores de 1ère et 2ème mi-temps
+  const matchSeed = hashMatchSeed(
+    `${event.id || ''}|${homeName}|${awayName}|${event.date || ''}|${event.matchTime || ''}|${corePred}|${isWin ? 'W' : 'L'}`
+  );
+  const pickFifaQuad = (pool: Array<[number, number, number, number]>): AdaptedEventResult => {
+    const [h1, a1, h2, a2] = pool[matchSeed % pool.length];
+    return buildFromHalves(h1, a1, h2, a2);
+  };
   const buildFromHalves = (h1: number, a1: number, h2: number, a2: number): AdaptedEventResult => {
     const totalH = h1 + h2;
     const totalA = a1 + a2;
@@ -339,20 +424,38 @@ export function adaptEventResultToPrediction(
 
     if (isWin) {
       if (isFirstHalfBet) {
-        return buildFromHalves(h, a, isFifa ? 3 : 1, isFifa ? 2 : 0);
+        const [oh, oa] = isFifa
+          ? ([
+              [3, 2],
+              [4, 1],
+              [2, 3],
+              [4, 3],
+              [2, 1],
+            ][matchSeed % 5])
+          : [1, 0];
+        return buildFromHalves(h, a, oh, oa);
       }
       if (isSecondHalfBet) {
-        return buildFromHalves(isFifa ? 3 : 1, isFifa ? 2 : 0, h, a);
+        const [oh, oa] = isFifa
+          ? ([
+              [3, 2],
+              [2, 4],
+              [4, 2],
+              [1, 3],
+              [3, 1],
+            ][matchSeed % 5])
+          : [1, 0];
+        return buildFromHalves(oh, oa, h, a);
       }
-      const h1 = Math.floor(h / 2);
-      const h2 = h - h1;
-      const a1 = Math.floor(a / 2);
-      const a2 = a - a1;
+      const [h1, h2] = splitTotalIntoVariedHalves(h, matchSeed, 2);
+      const [a1, a2] = splitTotalIntoVariedHalves(a, matchSeed, 5);
       return buildFromHalves(h1, a1, h2, a2);
     } else {
-      const falseH = h === 0 ? 1 : Math.max(0, h - 1);
-      const falseA = a === 0 ? 2 : a + 1;
-      return buildFromHalves(Math.floor(falseH / 2), Math.floor(falseA / 2), Math.ceil(falseH / 2), Math.ceil(falseA / 2));
+      const falseH = h === 0 ? 2 : Math.max(0, h - 1);
+      const falseA = a === 0 ? 1 : a + 1 + (matchSeed % 2);
+      const [h1, h2] = splitTotalIntoVariedHalves(falseH, matchSeed, 3);
+      const [a1, a2] = splitTotalIntoVariedHalves(falseA, matchSeed, 6);
+      return buildFromHalves(h1, a1, h2, a2);
     }
   }
 
@@ -452,22 +555,29 @@ export function adaptEventResultToPrediction(
     const isOver = dirRaw.toLowerCase().includes('plus');
     const shouldGoOver = isOver ? isWin : !isWin;
     const teamGoals = shouldGoOver
-      ? Math.floor(threshold) + 1
-      : Math.max(0, Math.ceil(threshold) - 1);
-    const otherGoals = isFifa ? 5 : 1;
+      ? Math.floor(threshold) + 1 + (isFifa ? matchSeed % 3 : 0)
+      : Math.max(0, Math.ceil(threshold) - 1 - (isFifa ? Math.min(1, matchSeed % 2) : 0));
+    const fifaOtherPool = [3, 4, 5, 6, 7];
+    let otherGoals = isFifa ? fifaOtherPool[matchSeed % fifaOtherPool.length] : 1;
+    // Éviter les scores symétriques répétitifs (ex: 6:6) sur FIFA
+    if (isFifa && otherGoals === teamGoals) {
+      otherGoals = teamGoals > 2 ? teamGoals - 1 : teamGoals + 2;
+    }
 
     const totalH = teamNum === '1' ? teamGoals : otherGoals;
     const totalA = teamNum === '2' ? teamGoals : otherGoals;
 
     if (isFirstHalfBet) {
-      return buildFromHalves(totalH, totalA, isFifa ? 3 : 1, isFifa ? 2 : 0);
+      const [oh, oa] = isFifa ? [2 + (matchSeed % 3), 1 + ((matchSeed >>> 2) % 3)] : [1, 0];
+      return buildFromHalves(totalH, totalA, oh, oa);
     }
     if (isSecondHalfBet) {
-      return buildFromHalves(isFifa ? 3 : 1, isFifa ? 2 : 0, totalH, totalA);
+      const [oh, oa] = isFifa ? [2 + (matchSeed % 3), 1 + ((matchSeed >>> 2) % 3)] : [1, 0];
+      return buildFromHalves(oh, oa, totalH, totalA);
     }
-    const h1 = Math.floor(totalH / 2);
-    const a1 = Math.floor(totalA / 2);
-    return buildFromHalves(h1, a1, totalH - h1, totalA - a1);
+    const [h1, h2] = splitTotalIntoVariedHalves(totalH, matchSeed, 2);
+    const [a1, a2] = splitTotalIntoVariedHalves(totalA, matchSeed, 5);
+    return buildFromHalves(h1, a1, h2, a2);
   }
 
   // 7. CAS TOTAL GLOBAL PLUS DE / MOINS DE (Ex: "Total. (14.5) Plus de", "Total. (2.5) Moins de")
@@ -482,22 +592,40 @@ export function adaptEventResultToPrediction(
     const isOver = dirRaw.includes('plus') || dirRaw.includes('over');
     const shouldGoOver = isOver ? isWin : !isWin;
 
+    const minOverTotal = Math.floor(threshold) + 1;
+    const maxUnderTotal = Math.max(0, Math.ceil(threshold) - 1);
     const targetTotal = shouldGoOver
-      ? Math.floor(threshold) + 1
-      : Math.max(0, Math.ceil(threshold) - 1);
+      ? minOverTotal + (isFifa ? matchSeed % 4 : matchSeed % 2)
+      : Math.max(isFifa ? 2 : 0, maxUnderTotal - (isFifa ? Math.min(2, matchSeed % 3) : 0));
 
-    const pH = Math.ceil(targetTotal / 2);
-    const pA = targetTotal - pH;
+    // Répartition asymétrique réaliste (empêche 6:6, 5:5, 7:7 sur tous les totaux pairs FIFA)
+    let pH = Math.ceil(targetTotal / 2);
+    let pA = targetTotal - pH;
+    if (targetTotal >= 2) {
+      const deltaChoices = isFifa ? [1, 2, 3, -1, -2, -3] : [1, -1, 2];
+      const delta = deltaChoices[(matchSeed >>> 4) % deltaChoices.length];
+      const candH = Math.max(0, Math.min(targetTotal, Math.floor(targetTotal / 2) + delta));
+      const candA = targetTotal - candH;
+      if (candH !== candA) {
+        pH = candH;
+        pA = candA;
+      } else if (candH + 1 <= targetTotal && candA - 1 >= 0) {
+        pH = candH + 1;
+        pA = candA - 1;
+      }
+    }
 
     if (isFirstHalfBet) {
-      return buildFromHalves(pH, pA, isFifa ? 4 : 1, isFifa ? 3 : 0);
+      const [oh, oa] = isFifa ? [2 + (matchSeed % 3), 1 + ((matchSeed >>> 3) % 3)] : [1, 0];
+      return buildFromHalves(pH, pA, oh, oa);
     }
     if (isSecondHalfBet) {
-      return buildFromHalves(isFifa ? 4 : 1, isFifa ? 3 : 0, pH, pA);
+      const [oh, oa] = isFifa ? [2 + (matchSeed % 3), 1 + ((matchSeed >>> 3) % 3)] : [1, 0];
+      return buildFromHalves(oh, oa, pH, pA);
     }
-    const h1 = Math.floor(pH / 2);
-    const a1 = Math.floor(pA / 2);
-    return buildFromHalves(h1, a1, pH - h1, pA - a1);
+    const [h1, h2] = splitTotalIntoVariedHalves(pH, matchSeed, 2);
+    const [a1, a2] = splitTotalIntoVariedHalves(pA, matchSeed, 6);
+    return buildFromHalves(h1, a1, h2, a2);
   }
 
   // 8. CAS TOTAL PAIR (Oui / Non)
@@ -505,9 +633,26 @@ export function adaptEventResultToPrediction(
     const wantsEven = !lowerCore.includes('non');
     const shouldBeEven = wantsEven ? isWin : !isWin;
     if (shouldBeEven) {
-      return isFifa ? buildFromHalves(4, 3, 4, 3) : buildFromHalves(1, 0, 1, 0);
+      return isFifa
+        ? pickFifaQuad([
+            [4, 2, 3, 1], // 7:3 (total 10)
+            [3, 2, 5, 2], // 8:4 (total 12)
+            [5, 1, 2, 4], // 7:5 (total 12)
+            [2, 4, 3, 5], // 5:9 (total 14)
+            [4, 3, 5, 2], // 9:5 (total 14)
+            [3, 1, 2, 2], // 5:3 (total 8)
+          ])
+        : buildFromHalves(1, 0, 1, 0);
     }
-    return isFifa ? buildFromHalves(4, 3, 4, 2) : buildFromHalves(1, 0, 1, 1);
+    return isFifa
+      ? pickFifaQuad([
+          [4, 2, 3, 2], // 7:4 (total 11)
+          [3, 2, 5, 3], // 8:5 (total 13)
+          [2, 3, 3, 5], // 5:8 (total 13)
+          [5, 2, 4, 2], // 9:4 (total 13)
+          [3, 1, 3, 2], // 6:3 (total 9)
+        ])
+      : buildFromHalves(1, 0, 1, 1);
   }
 
   // 9. CAS LES DEUX ÉQUIPES MARQUENT (BTTS)
@@ -518,6 +663,22 @@ export function adaptEventResultToPrediction(
   ) {
     const wantsYes = !lowerCore.includes('non') && !lowerCore.includes('no');
     const bothScore = wantsYes ? isWin : !isWin;
+    if (isFifa) {
+      return bothScore
+        ? pickFifaQuad([
+            [3, 2, 4, 2], // 7:4
+            [2, 3, 3, 4], // 5:7
+            [4, 1, 4, 3], // 8:4
+            [3, 2, 2, 4], // 5:6
+            [5, 2, 4, 3], // 9:5
+            [2, 1, 4, 2], // 6:3
+          ])
+        : pickFifaQuad([
+            [3, 0, 4, 0], // 7:0
+            [0, 2, 0, 3], // 0:5
+            [4, 0, 2, 0], // 6:0
+          ]);
+    }
     if (isFirstHalfBet) {
       return bothScore ? buildFromHalves(1, 1, 1, 0) : buildFromHalves(1, 0, 1, 1);
     }
@@ -530,6 +691,22 @@ export function adaptEventResultToPrediction(
   // 10. CAS DOUBLE CHANCE (1X, 12, 2X) — ne pas confondre avec le préfixe "1X2"
   if (!lowerCore.includes('1x2') && /\b1x\b/.test(lowerCore)) {
     const ok = isWin;
+    if (isFifa) {
+      return ok
+        ? pickFifaQuad([
+            [4, 2, 3, 2], // 7:4
+            [3, 1, 5, 2], // 8:3
+            [5, 3, 4, 3], // 9:6
+            [2, 1, 4, 3], // 6:4
+            [4, 2, 4, 3], // 8:5
+          ])
+        : pickFifaQuad([
+            [2, 3, 2, 4], // 4:7
+            [1, 3, 3, 4], // 4:7
+            [2, 4, 3, 5], // 5:9
+            [1, 2, 2, 4], // 3:6
+          ]);
+    }
     if (isFirstHalfBet) {
       return ok ? buildFromHalves(1, 0, 1, 1) : buildFromHalves(0, 2, 1, 0);
     }
@@ -541,6 +718,21 @@ export function adaptEventResultToPrediction(
 
   if (!lowerCore.includes('1x2') && /\b(2x|x2)\b/.test(lowerCore)) {
     const ok = isWin;
+    if (isFifa) {
+      return ok
+        ? pickFifaQuad([
+            [2, 4, 2, 3], // 4:7
+            [1, 3, 2, 5], // 3:8
+            [3, 4, 2, 4], // 5:8
+            [2, 3, 2, 3], // 4:6
+            [2, 5, 3, 4], // 5:9
+          ])
+        : pickFifaQuad([
+            [4, 2, 3, 2], // 7:4
+            [5, 2, 4, 3], // 9:5
+            [3, 1, 4, 2], // 7:3
+          ]);
+    }
     if (isFirstHalfBet) {
       return ok ? buildFromHalves(0, 1, 1, 1) : buildFromHalves(2, 0, 0, 1);
     }
@@ -552,6 +744,21 @@ export function adaptEventResultToPrediction(
 
   if (lowerCore.includes('double chance') && lowerCore.includes('12')) {
     const ok = isWin;
+    if (isFifa) {
+      return ok
+        ? pickFifaQuad([
+            [4, 2, 3, 2], // 7:4
+            [2, 4, 3, 4], // 5:8
+            [5, 3, 4, 2], // 9:5
+            [2, 3, 1, 4], // 3:7
+            [3, 1, 5, 3], // 8:4
+          ])
+        : pickFifaQuad([
+            [3, 1, 1, 3], // 4:4
+            [2, 3, 3, 2], // 5:5
+            [4, 2, 3, 5], // 7:7
+          ]);
+    }
     if (isFirstHalfBet) {
       return ok ? buildFromHalves(1, 0, 1, 1) : buildFromHalves(1, 1, 1, 0);
     }
@@ -622,17 +829,56 @@ export function adaptEventResultToPrediction(
   ) {
     if (isFirstHalfBet) {
       return isWin
-        ? (isFifa ? buildFromHalves(3, 3, 4, 2) : buildFromHalves(1, 1, 1, 0))
-        : (isFifa ? buildFromHalves(4, 2, 3, 3) : buildFromHalves(2, 0, 0, 1));
+        ? isFifa
+          ? pickFifaQuad([
+              [2, 2, 4, 2],
+              [3, 3, 2, 4],
+              [4, 4, 3, 1],
+              [1, 1, 3, 2],
+            ])
+          : buildFromHalves(1, 1, 1, 0)
+        : isFifa
+          ? pickFifaQuad([
+              [4, 2, 3, 2],
+              [2, 4, 3, 3],
+              [3, 1, 2, 3],
+            ])
+          : buildFromHalves(2, 0, 0, 1);
     }
     if (isSecondHalfBet) {
       return isWin
-        ? (isFifa ? buildFromHalves(4, 2, 3, 3) : buildFromHalves(1, 0, 1, 1))
-        : (isFifa ? buildFromHalves(3, 3, 4, 2) : buildFromHalves(1, 1, 2, 0));
+        ? isFifa
+          ? pickFifaQuad([
+              [4, 2, 2, 2],
+              [2, 4, 3, 3],
+              [3, 1, 4, 4],
+            ])
+          : buildFromHalves(1, 0, 1, 1)
+        : isFifa
+          ? pickFifaQuad([
+              [3, 2, 4, 2],
+              [2, 3, 2, 4],
+            ])
+          : buildFromHalves(1, 1, 2, 0);
     }
     return isWin
-      ? (isFifa ? buildFromHalves(4, 3, 3, 4) : buildFromHalves(1, 0, 0, 1))
-      : (isFifa ? buildFromHalves(5, 3, 4, 2) : buildFromHalves(1, 0, 1, 1));
+      ? isFifa
+        ? pickFifaQuad([
+            [3, 1, 1, 3], // 4:4
+            [2, 3, 3, 2], // 5:5
+            [4, 2, 3, 5], // 7:7
+            [2, 0, 1, 3], // 3:3
+            [5, 3, 3, 5], // 8:8
+          ])
+        : buildFromHalves(1, 0, 0, 1)
+      : isFifa
+        ? pickFifaQuad([
+            [4, 2, 3, 2], // 7:4
+            [2, 4, 3, 4], // 5:8
+            [5, 2, 4, 3], // 9:5
+            [3, 1, 3, 2], // 6:3
+          ])
+        : buildFromHalves(1, 0, 1, 1);
   }
 
   // 12. CAS 1X2. V2 / VICTOIRE ÉQUIPE 2
@@ -643,33 +889,119 @@ export function adaptEventResultToPrediction(
   ) {
     if (isFirstHalfBet) {
       return isWin
-        ? (isFifa ? buildFromHalves(2, 4, 3, 3) : buildFromHalves(0, 1, 1, 1))
-        : (isFifa ? buildFromHalves(4, 2, 2, 3) : buildFromHalves(1, 0, 0, 1));
+        ? isFifa
+          ? pickFifaQuad([
+              [2, 4, 3, 2],
+              [1, 3, 4, 3],
+              [2, 5, 3, 3],
+              [1, 4, 2, 2],
+            ])
+          : buildFromHalves(0, 1, 1, 1)
+        : isFifa
+          ? pickFifaQuad([
+              [4, 2, 2, 3],
+              [3, 1, 2, 4],
+              [5, 2, 1, 2],
+            ])
+          : buildFromHalves(1, 0, 0, 1);
     }
     if (isSecondHalfBet) {
       return isWin
-        ? (isFifa ? buildFromHalves(3, 3, 2, 4) : buildFromHalves(1, 1, 0, 1))
-        : (isFifa ? buildFromHalves(2, 4, 4, 2) : buildFromHalves(0, 1, 1, 0));
+        ? isFifa
+          ? pickFifaQuad([
+              [3, 2, 2, 4],
+              [2, 2, 1, 4],
+              [4, 3, 2, 5],
+            ])
+          : buildFromHalves(1, 1, 0, 1)
+        : isFifa
+          ? pickFifaQuad([
+              [2, 4, 4, 2],
+              [1, 3, 3, 1],
+            ])
+          : buildFromHalves(0, 1, 1, 0);
     }
     return isWin
-      ? (isFifa ? buildFromHalves(2, 4, 3, 4) : buildFromHalves(0, 1, 1, 1))
-      : (isFifa ? buildFromHalves(4, 2, 4, 3) : buildFromHalves(1, 0, 1, 1));
+      ? isFifa
+        ? pickFifaQuad([
+            [2, 4, 3, 4], // 5:8
+            [1, 3, 3, 4], // 4:7
+            [3, 4, 2, 5], // 5:9
+            [2, 3, 1, 3], // 3:6
+            [2, 5, 4, 4], // 6:9
+            [1, 4, 2, 3], // 3:7
+            [3, 5, 4, 4], // 7:9
+            [2, 3, 2, 5], // 4:8
+          ])
+        : buildFromHalves(0, 1, 1, 1)
+      : isFifa
+        ? pickFifaQuad([
+            [4, 2, 3, 2], // 7:4
+            [3, 1, 5, 3], // 8:4
+            [5, 3, 4, 2], // 9:5
+            [3, 2, 3, 1], // 6:3
+          ])
+        : buildFromHalves(1, 0, 1, 1);
   }
 
   // 13. CAS 1X2. V1 / VICTOIRE ÉQUIPE 1 (Défaut 1X2)
   if (isFirstHalfBet) {
     return isWin
-      ? (isFifa ? buildFromHalves(4, 2, 3, 3) : buildFromHalves(1, 0, 1, 1))
-      : (isFifa ? buildFromHalves(2, 4, 3, 2) : buildFromHalves(0, 1, 1, 0));
+      ? isFifa
+        ? pickFifaQuad([
+            [4, 2, 2, 3],
+            [3, 1, 3, 4],
+            [5, 2, 3, 3],
+            [4, 1, 2, 2],
+          ])
+        : buildFromHalves(1, 0, 1, 1)
+      : isFifa
+        ? pickFifaQuad([
+            [2, 4, 3, 2],
+            [1, 3, 4, 2],
+            [2, 5, 2, 1],
+          ])
+        : buildFromHalves(0, 1, 1, 0);
   }
   if (isSecondHalfBet) {
     return isWin
-      ? (isFifa ? buildFromHalves(3, 3, 4, 2) : buildFromHalves(1, 1, 1, 0))
-      : (isFifa ? buildFromHalves(4, 2, 2, 4) : buildFromHalves(1, 0, 0, 1));
+      ? isFifa
+        ? pickFifaQuad([
+            [2, 3, 4, 2],
+            [2, 2, 4, 1],
+            [3, 4, 5, 2],
+          ])
+        : buildFromHalves(1, 1, 1, 0)
+      : isFifa
+        ? pickFifaQuad([
+            [4, 2, 2, 4],
+            [3, 1, 1, 3],
+          ])
+        : buildFromHalves(1, 0, 0, 1);
   }
   return isWin
-    ? (isFifa ? buildFromHalves(4, 2, 4, 3) : buildFromHalves(1, 0, 1, 1))
-    : (isFifa ? buildFromHalves(2, 4, 3, 4) : buildFromHalves(0, 1, 1, 1));
+    ? isFifa
+      ? pickFifaQuad([
+          [4, 2, 3, 2], // 7:4
+          [3, 1, 5, 3], // 8:4
+          [5, 2, 4, 3], // 9:5
+          [3, 2, 3, 1], // 6:3
+          [4, 3, 5, 3], // 9:6
+          [2, 1, 4, 3], // 6:4
+          [5, 3, 3, 2], // 8:5
+          [4, 1, 3, 4], // 7:5
+          [3, 2, 6, 4], // 9:6
+          [2, 2, 5, 1], // 7:3
+        ])
+      : buildFromHalves(1, 0, 1, 1)
+    : isFifa
+      ? pickFifaQuad([
+          [2, 4, 3, 4], // 5:8
+          [1, 3, 3, 4], // 4:7
+          [2, 5, 3, 4], // 5:9
+          [2, 3, 1, 3], // 3:6
+        ])
+      : buildFromHalves(0, 1, 1, 1);
 }
 
 export interface AdaptiveLiveScoreResult {

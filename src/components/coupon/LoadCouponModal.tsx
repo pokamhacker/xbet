@@ -7,17 +7,36 @@ import {
   TouchableOpacity,
   Pressable,
   Animated,
+  TextInput,
+  KeyboardAvoidingView,
+  Platform,
+  ActivityIndicator,
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import Svg, { Path, Circle, Rect } from 'react-native-svg';
 import { useThemeStore } from '../../store/themeStore';
+import { getHeaderBgColor } from '../../theme/themes';
+import { isIOSWeb, useSyncModalTopSafeArea } from '../../utils/systemTopBar';
 import { useCouponStore } from '../../store/couponStore';
 import { useResponsive } from '../../utils/responsive';
+import { useTranslation } from '../../store/languageStore';
+import {
+  isOneXBetTheme,
+  getOneXBetCouponPalette,
+  ONEXBET_FONT_FAMILY,
+  triggerLightHaptic,
+  triggerSuccessHaptic,
+} from './oneXBetCouponTheme';
 
 interface LoadCouponModalProps {
   visible: boolean;
   onClose: () => void;
-  onLoadCoupon: (code: string) => void;
+  onLoadCoupon: (
+    code: string
+  ) =>
+    | Promise<{ success: boolean; message?: string } | void>
+    | { success: boolean; message?: string }
+    | void;
 }
 
 const AZERTY_ROW_1 = ['A', 'Z', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P'];
@@ -33,17 +52,28 @@ export const LoadCouponModal: React.FC<LoadCouponModalProps> = ({
   onClose,
   onLoadCoupon,
 }) => {
-  const { currentTheme } = useThemeStore();
-  const { modalSheetStyle } = useResponsive();
+  const { currentTheme, currentBrand } = useThemeStore();
+  const { t } = useTranslation();
+  const { modalSheetStyle, bottomSafeInset, isShortPhone } = useResponsive();
   const lastSavedCode = useCouponStore((state) => state.lastSavedCode);
+  const isOneXBet = isOneXBetTheme(currentTheme, currentBrand);
   const isDark = currentTheme.isDark;
   const isMelbet = currentTheme.name.toLowerCase().includes('melbet');
+  const useInlineIOSKeyboard = Platform.OS === 'web' && isIOSWeb();
+  const inputRef = useRef<any>(null);
+
+  useSyncModalTopSafeArea(
+    visible,
+    getHeaderBgColor(currentTheme),
+    currentTheme?.isDark ? 0.56 : 0.44
+  );
 
   const [code, setCode] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [showPasteBubble, setShowPasteBubble] = useState(false);
   const [isUpperCase, setIsUpperCase] = useState(true);
   const [isNumericMode, setIsNumericMode] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
 
   // Curseur clignotant natif
   const cursorOpacity = useRef(new Animated.Value(1)).current;
@@ -142,12 +172,507 @@ export const LoadCouponModal: React.FC<LoadCouponModalProps> = ({
     setIsUpperCase(false);
   };
 
-  const handleSubmit = () => {
-    const trimmed = code.trim().toUpperCase();
-    if (!trimmed) return;
+  const handleSubmit = async () => {
+    if (isLoading) return;
+    const trimmed = code.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!trimmed) {
+      setErrorMessage(t('coupon.codeRequired'));
+      return;
+    }
+    if (trimmed.length < 3) {
+      setErrorMessage(t('coupon.codeMinLength'));
+      return;
+    }
     setShowPasteBubble(false);
-    onLoadCoupon(trimmed);
+    setErrorMessage('');
+    setIsLoading(true);
+    triggerLightHaptic();
+    try {
+      const res = await Promise.resolve(onLoadCoupon(trimmed));
+      if (res && !res.success) {
+        setErrorMessage(res.message || t('coupon.codeNotFound'));
+      } else {
+        triggerSuccessHaptic();
+      }
+    } catch {
+      setErrorMessage(t('coupon.codeNotFound'));
+    } finally {
+      setIsLoading(false);
+    }
   };
+
+  // Support clavier physique (Bluetooth / Desktop) lorsque le clavier intégré iOS est actif
+  useEffect(() => {
+    if (!visible || !useInlineIOSKeyboard || Platform.OS !== 'web' || typeof window === 'undefined') {
+      return;
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Backspace') {
+        e.preventDefault();
+        setCode((prev) => prev.slice(0, -1));
+        setErrorMessage('');
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        handleSubmit();
+      } else if (e.key.length === 1 && /^[a-zA-Z0-9]$/.test(e.key)) {
+        setCode((prev) => (prev + e.key.toUpperCase()).slice(0, 16));
+        setErrorMessage('');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [visible, useInlineIOSKeyboard, code]);
+
+  // Focus différé sur Desktop / Native uniquement (évite le scroll iOS pendant l'animation slide)
+  useEffect(() => {
+    if (!visible || useInlineIOSKeyboard) return;
+    const tId = setTimeout(() => {
+      inputRef.current?.focus();
+    }, 180);
+    return () => clearTimeout(tId);
+  }, [visible, useInlineIOSKeyboard]);
+
+  // =========================================================================
+  // DESIGN 1xBET EXCLUSIF : Fidèle à la Vidéo 00:10 - 00:13
+  // (Bottom sheet blanc/sombre épuré, champ souligné bleu, bouton Télécharger,
+  //  sans barre Safari "^ v ✓", sans espace blanc parasite et sans scroll fond)
+  // =========================================================================
+  if (isOneXBet) {
+    const palette = getOneXBetCouponPalette(currentTheme);
+    const disabledBg = palette.disabledBtnBg;
+    const disabledText = palette.disabledBtnText;
+    const row1 = isNumericMode ? NUMERIC_ROW_1 : AZERTY_ROW_1;
+    const row2 = isNumericMode ? NUMERIC_ROW_2 : AZERTY_ROW_2;
+    const row3 = isNumericMode ? NUMERIC_ROW_3 : AZERTY_ROW_3;
+
+    // Palette clavier iOS natif (clair sur thème clair, sombre sur thème sombre/noir)
+    const kbBg = palette.isDark ? '#1C1C1E' : '#D2D6DC';
+    const kbKeyBg = palette.isDark ? '#48484A' : '#FFFFFF';
+    const kbSysKeyBg = palette.isDark ? '#2C2C2E' : '#AEB5BF';
+    const kbKeyText = palette.isDark ? '#FFFFFF' : '#111827';
+    const kbShiftActiveBg = palette.isDark ? '#FFFFFF' : '#FFFFFF';
+    const kbShiftActiveIcon = '#111827';
+    const kbBottomPad = Math.max(8, bottomSafeInset);
+
+    if (useInlineIOSKeyboard) {
+      return (
+        <Modal
+          visible={visible}
+          transparent
+          animationType="slide"
+          onRequestClose={onClose}
+          statusBarTranslucent
+        >
+          <Pressable
+            style={[oneXLoadStyles.backdrop, { backgroundColor: palette.backdrop }]}
+            onPress={onClose}
+          >
+            <Pressable
+              style={[{ width: '100%' }, modalSheetStyle]}
+              onPress={(e) => e.stopPropagation()}
+            >
+              {/* Carte Charger le coupon de pari collée directement au-dessus du clavier */}
+              <View
+                style={[
+                  oneXLoadStyles.sheetCard,
+                  {
+                    backgroundColor: palette.sheetBodyBg,
+                    paddingTop: isShortPhone ? 16 : 20,
+                    paddingBottom: 14,
+                  },
+                ]}
+              >
+                <Text style={[oneXLoadStyles.title, { color: palette.textPrimary }]}>
+                  {t('coupon.loadTitle')}
+                </Text>
+
+                <Text
+                  style={[
+                    oneXLoadStyles.label,
+                    { color: palette.isDark ? palette.primaryBlue : palette.textSecondary },
+                  ]}
+                >
+                  {t('coupon.loadPrompt')}
+                </Text>
+
+                <TouchableOpacity
+                  activeOpacity={1}
+                  onPress={() => setShowPasteBubble((prev) => !prev)}
+                  style={[
+                    oneXLoadStyles.underlineInputWrap,
+                    oneXLoadStyles.inlineInputRow,
+                    {
+                      borderBottomColor: errorMessage
+                        ? palette.accentRed
+                        : palette.primaryBlue,
+                    },
+                  ]}
+                >
+                  <View style={oneXLoadStyles.inlineInputTextWrap}>
+                    <Text
+                      style={[oneXLoadStyles.underlineInput, { color: palette.textPrimary }]}
+                      numberOfLines={1}
+                    >
+                      {code}
+                    </Text>
+                    <Animated.View
+                      style={[
+                        oneXLoadStyles.blinkingBlueCursor,
+                        { backgroundColor: palette.primaryBlue, opacity: cursorOpacity },
+                      ]}
+                    />
+                  </View>
+
+                  {hasCode ? (
+                    <TouchableOpacity
+                      onPress={() => {
+                        setCode('');
+                        setErrorMessage('');
+                        setIsUpperCase(true);
+                      }}
+                      hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                      style={oneXLoadStyles.inlineActionBtn}
+                    >
+                      <Svg width={15} height={15} viewBox="0 0 24 24" fill="none">
+                        <Path
+                          d="M6 6L18 18M18 6L6 18"
+                          stroke={palette.textSecondary}
+                          strokeWidth={2.2}
+                          strokeLinecap="round"
+                        />
+                      </Svg>
+                    </TouchableOpacity>
+                  ) : (
+                    <TouchableOpacity
+                      onPress={handlePasteAction}
+                      activeOpacity={0.75}
+                      style={[
+                        oneXLoadStyles.pasteInlinePill,
+                        { backgroundColor: palette.softBlueBg },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          oneXLoadStyles.pasteInlinePillText,
+                          { color: palette.primaryBlue },
+                        ]}
+                      >
+                        Coller
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                </TouchableOpacity>
+
+                {errorMessage ? (
+                  <Text style={[oneXLoadStyles.errorText, { color: palette.accentRed }]}>
+                    {errorMessage}
+                  </Text>
+                ) : null}
+
+                <TouchableOpacity
+                  activeOpacity={hasCode ? 0.85 : 1}
+                  disabled={!hasCode || isLoading}
+                  onPress={handleSubmit}
+                  style={[
+                    oneXLoadStyles.submitButton,
+                    {
+                      marginTop: 18,
+                      backgroundColor: hasCode ? palette.primaryBlue : disabledBg,
+                    },
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Télécharger le coupon de pari"
+                >
+                  {isLoading ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <Text
+                      style={[
+                        oneXLoadStyles.submitButtonText,
+                        {
+                          color: hasCode ? '#FFFFFF' : disabledText,
+                          fontWeight: hasCode ? '600' : '500',
+                        },
+                      ]}
+                    >
+                      {t('coupon.download')}
+                    </Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+
+              {/* Clavier iOS natif intégré (sans barre Safari "^ v ✓", sans espace blanc, sans scroll fond) */}
+              <View
+                style={[
+                  oneXLoadStyles.inlineKbWrap,
+                  { backgroundColor: kbBg, paddingBottom: kbBottomPad },
+                ]}
+              >
+                {/* Rangée 1 */}
+                <View style={oneXLoadStyles.kbRow}>
+                  {row1.map((k) => {
+                    const label = isNumericMode ? k : k.toUpperCase();
+                    return (
+                      <TouchableOpacity
+                        key={k}
+                        activeOpacity={0.6}
+                        onPress={() => handleKeyPress(k)}
+                        style={[oneXLoadStyles.kbKey, { backgroundColor: kbKeyBg }]}
+                      >
+                        <Text style={[oneXLoadStyles.kbKeyText, { color: kbKeyText }]}>
+                          {label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                {/* Rangée 2 */}
+                <View style={oneXLoadStyles.kbRow}>
+                  {row2.map((k) => {
+                    const label = isNumericMode ? k : k.toUpperCase();
+                    return (
+                      <TouchableOpacity
+                        key={k}
+                        activeOpacity={0.6}
+                        onPress={() => handleKeyPress(k)}
+                        style={[oneXLoadStyles.kbKey, { backgroundColor: kbKeyBg }]}
+                      >
+                        <Text style={[oneXLoadStyles.kbKeyText, { color: kbKeyText }]}>
+                          {label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                {/* Rangée 3 */}
+                <View style={oneXLoadStyles.kbRow}>
+                  <TouchableOpacity
+                    activeOpacity={0.65}
+                    onPress={() => setIsUpperCase((prev) => !prev)}
+                    style={[
+                      oneXLoadStyles.kbSysKey,
+                      {
+                        backgroundColor:
+                          isUpperCase && !isNumericMode ? kbShiftActiveBg : kbSysKeyBg,
+                      },
+                    ]}
+                  >
+                    <Svg width={17} height={17} viewBox="0 0 24 24" fill="none">
+                      <Path
+                        d="M12 4L4 13H9V20H15V13H20L12 4Z"
+                        fill={
+                          isUpperCase && !isNumericMode ? kbShiftActiveIcon : kbKeyText
+                        }
+                        stroke={
+                          isUpperCase && !isNumericMode ? kbShiftActiveIcon : kbKeyText
+                        }
+                        strokeWidth={1.6}
+                        strokeLinejoin="round"
+                      />
+                    </Svg>
+                  </TouchableOpacity>
+
+                  <View style={styles.row3LettersWrap}>
+                    {row3.map((k) => {
+                      const label = isNumericMode ? k : k.toUpperCase();
+                      return (
+                        <TouchableOpacity
+                          key={k}
+                          activeOpacity={0.6}
+                          onPress={() => handleKeyPress(k)}
+                          style={[oneXLoadStyles.kbKeyRow3, { backgroundColor: kbKeyBg }]}
+                        >
+                          <Text style={[oneXLoadStyles.kbKeyText, { color: kbKeyText }]}>
+                            {label}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+
+                  <TouchableOpacity
+                    activeOpacity={0.65}
+                    onPress={handleBackspace}
+                    style={[oneXLoadStyles.kbSysKey, { backgroundColor: kbSysKeyBg }]}
+                  >
+                    <Svg width={19} height={19} viewBox="0 0 24 24" fill="none">
+                      <Path
+                        d="M21 6H9L3 12L9 18H21C21.55 18 22 17.55 22 17V7C22 6.45 21.55 6 21 6Z"
+                        stroke={kbKeyText}
+                        strokeWidth={1.7}
+                        strokeLinejoin="round"
+                      />
+                      <Path
+                        d="M17 9.5L12 14.5M12 9.5L17 14.5"
+                        stroke={kbKeyText}
+                        strokeWidth={1.7}
+                        strokeLinecap="round"
+                      />
+                    </Svg>
+                  </TouchableOpacity>
+                </View>
+
+                {/* Rangée 4 : 123 | Coller | Espace | ✓ */}
+                <View style={[oneXLoadStyles.kbRow, { marginBottom: 4 }]}>
+                  <TouchableOpacity
+                    activeOpacity={0.65}
+                    onPress={() => setIsNumericMode((prev) => !prev)}
+                    style={[oneXLoadStyles.kbModeKey, { backgroundColor: kbSysKeyBg }]}
+                  >
+                    <Text style={[oneXLoadStyles.kbModeText, { color: kbKeyText }]}>
+                      {isNumericMode ? 'ABC' : '123'}
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    activeOpacity={0.65}
+                    onPress={handlePasteAction}
+                    style={[oneXLoadStyles.kbSpaceKey, { backgroundColor: kbKeyBg }]}
+                  >
+                    <Text style={[oneXLoadStyles.kbSpaceText, { color: kbKeyText }]}>
+                      {lastSavedCode ? `Coller (${lastSavedCode})` : 'Coller le code'}
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    activeOpacity={0.75}
+                    onPress={handleSubmit}
+                    style={[
+                      oneXLoadStyles.kbDoneKey,
+                      { backgroundColor: hasCode ? '#0A84FF' : kbSysKeyBg },
+                    ]}
+                  >
+                    <Svg width={20} height={20} viewBox="0 0 24 24" fill="none">
+                      <Path
+                        d="M5 12.5L10 17.5L19 7.5"
+                        stroke={hasCode ? '#FFFFFF' : kbKeyText}
+                        strokeWidth={2.4}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </Svg>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </Pressable>
+          </Pressable>
+        </Modal>
+      );
+    }
+
+    const bottomPad = Math.max(isShortPhone ? 14 : 16, bottomSafeInset + 8);
+
+    return (
+      <Modal
+        visible={visible}
+        transparent
+        animationType="slide"
+        onRequestClose={onClose}
+        statusBarTranslucent
+      >
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <Pressable
+            style={[oneXLoadStyles.backdrop, { backgroundColor: palette.backdrop }]}
+            onPress={onClose}
+          >
+            <Pressable
+              style={[
+                oneXLoadStyles.sheetCard,
+                modalSheetStyle,
+                { backgroundColor: palette.sheetBodyBg, paddingBottom: bottomPad },
+              ]}
+              onPress={(e) => e.stopPropagation()}
+            >
+              <Text style={[oneXLoadStyles.title, { color: palette.textPrimary }]}>
+                {t('coupon.loadTitle')}
+              </Text>
+
+              <Text
+                style={[
+                  oneXLoadStyles.label,
+                  { color: palette.isDark ? palette.primaryBlue : palette.textSecondary },
+                ]}
+              >
+                {t('coupon.loadPrompt')}
+              </Text>
+
+              <View
+                style={[
+                  oneXLoadStyles.underlineInputWrap,
+                  {
+                    borderBottomColor: errorMessage
+                      ? palette.accentRed
+                      : palette.primaryBlue,
+                  },
+                ]}
+              >
+                <TextInput
+                  ref={inputRef}
+                  style={[
+                    oneXLoadStyles.underlineInput,
+                    { color: palette.textPrimary },
+                    Platform.OS === 'web' && ({ outlineStyle: 'none' } as any),
+                  ]}
+                  value={code}
+                  onChangeText={(txt) => {
+                    setCode(txt.toUpperCase().replace(/\s+/g, ''));
+                    setErrorMessage('');
+                  }}
+                  autoCapitalize="characters"
+                  autoCorrect={false}
+                  selectionColor={palette.primaryBlue}
+                  returnKeyType="done"
+                  onSubmitEditing={handleSubmit}
+                  accessibilityLabel="Saisissez le code du coupon de pari"
+                />
+              </View>
+
+              {errorMessage ? (
+                <Text style={[oneXLoadStyles.errorText, { color: palette.accentRed }]}>
+                  {errorMessage}
+                </Text>
+              ) : null}
+
+              <TouchableOpacity
+                activeOpacity={hasCode ? 0.85 : 1}
+                disabled={!hasCode || isLoading}
+                onPress={handleSubmit}
+                style={[
+                  oneXLoadStyles.submitButton,
+                  {
+                    backgroundColor: hasCode ? palette.primaryBlue : disabledBg,
+                  },
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel="Télécharger le coupon de pari"
+              >
+                {isLoading ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text
+                    style={[
+                      oneXLoadStyles.submitButtonText,
+                      {
+                        color: hasCode ? '#FFFFFF' : disabledText,
+                        fontWeight: hasCode ? '600' : '500',
+                      },
+                    ]}
+                  >
+                    {t('coupon.download')}
+                  </Text>
+                )}
+              </TouchableOpacity>
+            </Pressable>
+          </Pressable>
+        </KeyboardAvoidingView>
+      </Modal>
+    );
+  }
 
   const row1 = isNumericMode ? NUMERIC_ROW_1 : AZERTY_ROW_1;
   const row2 = isNumericMode ? NUMERIC_ROW_2 : AZERTY_ROW_2;
@@ -813,6 +1338,188 @@ const styles = StyleSheet.create({
     height: 5,
     borderRadius: 2.5,
     backgroundColor: '#FFFFFF',
+  },
+});
+
+const oneXLoadStyles = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    zIndex: 99999,
+  },
+  sheetCard: {
+    width: '100%',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    paddingHorizontal: 18,
+    paddingTop: 22,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: -6 },
+    shadowOpacity: 0.14,
+    shadowRadius: 16,
+    elevation: 14,
+  },
+  title: {
+    fontFamily: ONEXBET_FONT_FAMILY,
+    fontSize: 18.5,
+    fontWeight: '700',
+    textAlign: 'center',
+    marginBottom: 16,
+    letterSpacing: -0.2,
+  },
+  label: {
+    fontFamily: ONEXBET_FONT_FAMILY,
+    fontSize: 13,
+    fontWeight: '400',
+    marginBottom: 4,
+  },
+  underlineInputWrap: {
+    borderBottomWidth: 1.5,
+    paddingTop: 4,
+    paddingBottom: 6,
+  },
+  underlineInput: {
+    fontFamily: ONEXBET_FONT_FAMILY,
+    fontSize: 17,
+    fontWeight: '400',
+    letterSpacing: 0.3,
+    paddingVertical: 2,
+    paddingHorizontal: 0,
+  },
+  errorText: {
+    fontFamily: ONEXBET_FONT_FAMILY,
+    fontSize: 12,
+    fontWeight: '500',
+    marginTop: 6,
+  },
+  submitButton: {
+    marginTop: 24,
+    height: 46,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  submitButtonText: {
+    fontFamily: ONEXBET_FONT_FAMILY,
+    fontSize: 16,
+  },
+  inlineInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 34,
+  },
+  inlineInputTextWrap: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  blinkingBlueCursor: {
+    width: 2,
+    height: 20,
+    borderRadius: 1,
+    marginLeft: 1,
+  },
+  inlineActionBtn: {
+    padding: 4,
+    marginLeft: 8,
+  },
+  pasteInlinePill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+    marginLeft: 8,
+  },
+  pasteInlinePillText: {
+    fontFamily: ONEXBET_FONT_FAMILY,
+    fontSize: 12.5,
+    fontWeight: '600',
+  },
+  inlineKbWrap: {
+    paddingTop: 8,
+    paddingHorizontal: 4,
+  },
+  kbRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 8,
+    gap: 5,
+    paddingHorizontal: 2,
+  },
+  kbKey: {
+    flex: 1,
+    height: 41,
+    borderRadius: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.18,
+    shadowRadius: 0.5,
+    elevation: 1,
+  },
+  kbKeyRow3: {
+    flex: 1,
+    height: 41,
+    borderRadius: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.18,
+    shadowRadius: 0.5,
+    elevation: 1,
+  },
+  kbKeyText: {
+    fontFamily: ONEXBET_FONT_FAMILY,
+    fontSize: 19,
+    fontWeight: '400',
+  },
+  kbSysKey: {
+    width: 42,
+    height: 41,
+    borderRadius: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.16,
+    shadowRadius: 0.5,
+    elevation: 1,
+  },
+  kbModeKey: {
+    width: 68,
+    height: 41,
+    borderRadius: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  kbModeText: {
+    fontFamily: ONEXBET_FONT_FAMILY,
+    fontSize: 15,
+    fontWeight: '500',
+  },
+  kbSpaceKey: {
+    flex: 1,
+    height: 41,
+    borderRadius: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+  },
+  kbSpaceText: {
+    fontFamily: ONEXBET_FONT_FAMILY,
+    fontSize: 13.5,
+    fontWeight: '500',
+  },
+  kbDoneKey: {
+    width: 72,
+    height: 41,
+    borderRadius: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });
 

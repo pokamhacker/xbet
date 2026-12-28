@@ -27,9 +27,36 @@ import {
   getStatusBarStyleForTheme,
 } from '../theme/themes';
 import { useBetStore } from '../store/useBetStore';
+import { useCouponStore } from '../store/couponStore';
 import { useAuthStore } from '../store/authStore';
-import { generateCouponId, generateShareCode, normalizeTicketIdPrefix } from '../utils/pokerEngine';
+import {
+  generateCouponId,
+  generateRoundCode,
+  generateShareCode,
+  normalizeTicketIdPrefix,
+} from '../utils/pokerEngine';
 import { BetSlip, MatchEvent } from '../types/bet';
+import { YahtzeeDiceIcon } from '../components/yahtzee/YahtzeeIcons';
+import { IndianPokerChipIcon } from '../components/indianpoker/IndianPokerIcons';
+import {
+  OneXBetFootballIcon,
+  OneXBetPokerCardsIcon,
+} from '../components/history/OneXBetIcons';
+import {
+  ALL_YAHTZEE_OPTIONS,
+  YahtzeeMarketGroupKey,
+  isYahtzeeEvent,
+  normalizeYahtzeePredictionLabel,
+  generateYahtzeeRoundNumber,
+} from '../utils/yahtzeeEngine';
+import {
+  ALL_INDIAN_POKER_OPTIONS,
+  IndianPokerMarketGroupKey,
+  isIndianPokerEvent,
+  isIndianPokerCouponOnly,
+  normalizeIndianPokerPredictionLabel,
+  generateIndianPokerRoundNumber,
+} from '../utils/indianPokerEngine';
 import { SportsPickerModal } from '../components/SportsPickerModal';
 import {
   SPORTS_CATALOG,
@@ -51,9 +78,32 @@ import apiFootballService from '../services/apiFootballService';
 import { footballLogoRegistry } from '../services/footballLogoRegistry';
 import { LiveMatchPickerModal } from '../components/modals/LiveMatchPickerModal';
 import { FIFA_LEAGUES_LIST, getFifaLeagueLogo, FIFA_DEFAULT_TEAMS } from '../constants/fifaLeagues';
+import {
+  FIFA_EXACT_SCORE_COLUMNS_REGULAR,
+  estimateFifaExactScoreOdd,
+} from '../utils/fifaCombineGenerator';
 import { formatBetDate, combineDateAndTime } from '../utils/dateFormatter';
 import { formatCleanOdds } from '../utils/oddsFormatter';
 import { normalizeBetSelectionLabel } from '../utils/scoreAdapter';
+
+const STUDIO_TV_POKER_OPTIONS: Array<{ label: string; prediction: string; odd: number }> = [
+  { label: 'Main 1', prediction: 'Quelle Main va gagner ?.(1)', odd: 5.2 },
+  { label: 'Main 2', prediction: 'Quelle Main va gagner ?.(2)', odd: 5.2 },
+  { label: 'Main 3', prediction: 'Quelle Main va gagner ?.(3)', odd: 5.2 },
+  { label: 'Main 4', prediction: 'Quelle Main va gagner ?.(4)', odd: 5.2 },
+  { label: 'Main 5', prediction: 'Quelle Main va gagner ?.(5)', odd: 5.2 },
+  { label: 'Main 6', prediction: 'Quelle Main va gagner ?.(6)', odd: 5.2 },
+  { label: 'Deux Paires', prediction: 'Combinaison gagnante. Deux Paires', odd: 3.1 },
+  { label: 'Quinte', prediction: 'Combinaison gagnante. Quinte', odd: 5.7 },
+  { label: 'Une Paire', prediction: 'Combinaison gagnante. Une Paire', odd: 5.8 },
+  { label: 'Brelan', prediction: 'Combinaison gagnante. Brelan', odd: 6.8 },
+  { label: 'Full House', prediction: 'Combinaison gagnante. Full House', odd: 8.6 },
+  { label: 'Couleur', prediction: 'Combinaison gagnante. Couleur', odd: 8.7 },
+  { label: 'Carré', prediction: 'Combinaison gagnante. Carré', odd: 100 },
+  { label: 'Quinte flush', prediction: 'Combinaison gagnante. Quinte flush', odd: 600 },
+];
+
+const QUICK_STAKE_PRESETS = ['500', '1000', '2000', '5000', '10000', '50000'];
 
 // Championnats majeurs de football réel
 const TOP_REAL_LEAGUES = [
@@ -223,6 +273,13 @@ const EXACT_SCORE_GROUPS: Array<{ key: '1' | 'X' | '2'; color: string; bg: strin
   { key: '2', color: '#EA580C', bg: '#FFF7ED', scores: [[0, 1], [0, 2], [1, 2], [0, 3], [1, 3], [2, 3], [0, 4], [1, 4]] },
 ];
 
+// Scores exacts FIFA officiels groupés (38 issues exactes de cote.mp4 : 25 Domicile | 4 Nuls | 9 Extérieur)
+const FIFA_EXACT_SCORE_GROUPS: Array<{ key: '1' | 'X' | '2'; color: string; bg: string; scores: Array<[number, number]> }> = [
+  { key: '1', color: '#2563EB', bg: '#EFF6FF', scores: FIFA_EXACT_SCORE_COLUMNS_REGULAR.home.map((item) => item.score) },
+  { key: 'X', color: '#64748B', bg: '#F1F5F9', scores: FIFA_EXACT_SCORE_COLUMNS_REGULAR.draw.map((item) => item.score) },
+  { key: '2', color: '#EA580C', bg: '#FFF7ED', scores: FIFA_EXACT_SCORE_COLUMNS_REGULAR.away.map((item) => item.score) },
+];
+
 interface TeamItem {
   id: string;
   apiTeamId?: number;
@@ -263,6 +320,27 @@ export default function StudioCreationScreen({ navigation }: any) {
     removeCustomTeam,
     addCoupon,
   } = useBetStore();
+
+  // Mode jeu du studio (pour combinés mixtes multi-jeux)
+  const [studioGameMode, setStudioGameMode] = useState<'sports' | 'yahtzee' | 'indianpoker' | 'poker'>('sports');
+  const [identityExpanded, setIdentityExpanded] = useState(false);
+  const [teamPickerAllowAllLeagues, setTeamPickerAllowAllLeagues] = useState(false);
+
+  // États rapides Yahtzee, IndianPoker & TvBet Poker intégrés au studio mixte
+  const [yzGroup, setYzGroup] = useState<YahtzeeMarketGroupKey>('1x2');
+  const [yzOptionId, setYzOptionId] = useState<string>(
+    ALL_YAHTZEE_OPTIONS.find((o) => o.marketGroup === '1x2')?.id || ALL_YAHTZEE_OPTIONS[0].id
+  );
+  const [yzRoundCode, setYzRoundCode] = useState<string>(() => generateYahtzeeRoundNumber(0));
+
+  const [ipGroup, setIpGroup] = useState<IndianPokerMarketGroupKey>('1x2');
+  const [ipOptionId, setIpOptionId] = useState<string>(
+    ALL_INDIAN_POKER_OPTIONS.find((o) => o.marketGroup === '1x2')?.id || ALL_INDIAN_POKER_OPTIONS[0].id
+  );
+  const [ipRoundCode, setIpRoundCode] = useState<string>(() => generateIndianPokerRoundNumber(0));
+
+  const [tvPokerOptIdx, setTvPokerOptIdx] = useState<number>(0);
+  const [tvPokerRoundCode, setTvPokerRoundCode] = useState<string>(() => generateRoundCode());
 
   // 1. Identité
   const [customId, setCustomId] = useState('');
@@ -587,6 +665,34 @@ export default function StudioCreationScreen({ navigation }: any) {
     return baseLabel;
   };
 
+  // Détection FIFA active pour utiliser les cotes FIFA officielles (Score exact 38 issues, Total, BTTS+)
+  const isFifaLeagueActive = useMemo(() => {
+    const cleanUpper = (selectedLeague || '').toUpperCase();
+    const idLow = (selectedLeagueId || '').toLowerCase();
+    return (
+      leagueCategory === 'fifa' ||
+      cleanUpper.includes('FIFA') ||
+      cleanUpper.includes('FC 24') ||
+      cleanUpper.includes('FC 25') ||
+      cleanUpper.includes('FC 26') ||
+      cleanUpper.includes('4X4') ||
+      cleanUpper.includes('5X5') ||
+      cleanUpper.includes('3X3') ||
+      idLow.includes('fifa') ||
+      idLow.includes('fc2')
+    );
+  }, [leagueCategory, selectedLeague, selectedLeagueId]);
+
+  const resolveExactScoreOdd = (
+    h: number,
+    a: number,
+    period: 'regular' | 'first_half' | 'second_half' = predictionPeriod
+  ): string => {
+    return isFifaLeagueActive
+      ? estimateFifaExactScoreOdd(h, a, period)
+      : estimateExactScoreOdd(h, a);
+  };
+
   // Helper pour calculer les détails d'un pronostic rapide selon les équipes actuelles et la période
   const getQuickPredictionDetails = (
     key: string,
@@ -616,14 +722,14 @@ export default function StudioCreationScreen({ navigation }: any) {
       const scoreA = parseInt(parts[1], 10) || 0;
       return {
         label: withP(`Score exact. ${scoreH}-${scoreA}`),
-        odd: estimateExactScoreOdd(scoreH, scoreA),
+        odd: resolveExactScoreOdd(scoreH, scoreA, period),
         category: 'Score',
       };
     }
     if (key === 'exact-custom') {
       return {
         label: withP(`Score exact. ${eHome}-${eAway}`),
-        odd: estimateExactScoreOdd(eHome, eAway),
+        odd: resolveExactScoreOdd(eHome, eAway, period),
         category: 'Score',
       };
     }
@@ -686,20 +792,18 @@ export default function StudioCreationScreen({ navigation }: any) {
       { label: withP('Total. (8.5) Moins de'), odd: '1.25', key: 'fifa-ht-tot-u-8.5', category: 'Total' as const },
       { label: withP('Total. (9.5) Plus de'), odd: '5.5', key: 'fifa-ht-tot-o-9.5', category: 'Total' as const },
       { label: withP('Total. (9.5) Moins de'), odd: '1.1', key: 'fifa-ht-tot-u-9.5', category: 'Total' as const },
-      { label: withP('Total. (11.5) Plus de'), odd: '1.27', key: 'fifa-tot-o-11.5', category: 'Total' as const },
-      { label: withP('Total. (11.5) Moins de'), odd: '3.44', key: 'fifa-tot-u-11.5', category: 'Total' as const },
-      { label: withP('Total. (12.5) Plus de'), odd: '1.48', key: 'fifa-tot-o-12.5', category: 'Total' as const },
-      { label: withP('Total. (12.5) Moins de'), odd: '2.47', key: 'fifa-tot-u-12.5', category: 'Total' as const },
-      { label: withP('Total. (13.5) Plus de'), odd: '1.8', key: 'fifa-tot-o-13.5', category: 'Total' as const },
-      { label: withP('Total. (13.5) Moins de'), odd: '1.9', key: 'fifa-tot-u-13.5', category: 'Total' as const },
-      { label: withP('Total. (14.5) Plus de'), odd: '2.27', key: 'fifa-tot-o-14.5', category: 'Total' as const },
-      { label: withP('Total. (14.5) Moins de'), odd: '1.56', key: 'fifa-tot-u-14.5', category: 'Total' as const },
-      { label: withP('Total. (15.5) Plus de'), odd: '2.99', key: 'fifa-tot-o-15.5', category: 'Total' as const },
-      { label: withP('Total. (15.5) Moins de'), odd: '1.34', key: 'fifa-tot-u-15.5', category: 'Total' as const },
-      { label: withP('Total. (16.5) Plus de'), odd: '4.1', key: 'fifa-tot-o-16.5', category: 'Total' as const },
-      { label: withP('Total. (16.5) Moins de'), odd: '1.19', key: 'fifa-tot-u-16.5', category: 'Total' as const },
-      { label: withP('Total. (17.5) Plus de'), odd: '5.83', key: 'fifa-tot-o-17.5', category: 'Total' as const },
-      { label: withP('Total. (17.5) Moins de'), odd: '1.09', key: 'fifa-tot-u-17.5', category: 'Total' as const },
+      { label: withP('Total. (11.5) Plus de'), odd: '1.145', key: 'fifa-tot-o-11.5', category: 'Total' as const },
+      { label: withP('Total. (11.5) Moins de'), odd: '4.79', key: 'fifa-tot-u-11.5', category: 'Total' as const },
+      { label: withP('Total. (12.5) Plus de'), odd: '1.33', key: 'fifa-tot-o-12.5', category: 'Total' as const },
+      { label: withP('Total. (12.5) Moins de'), odd: '3.2', key: 'fifa-tot-u-12.5', category: 'Total' as const },
+      { label: withP('Total. (13.5) Plus de'), odd: '1.615', key: 'fifa-tot-o-13.5', category: 'Total' as const },
+      { label: withP('Total. (13.5) Moins de'), odd: '2.31', key: 'fifa-tot-u-13.5', category: 'Total' as const },
+      { label: withP('Total. (14.5) Plus de'), odd: '2.045', key: 'fifa-tot-o-14.5', category: 'Total' as const },
+      { label: withP('Total. (14.5) Moins de'), odd: '1.775', key: 'fifa-tot-u-14.5', category: 'Total' as const },
+      { label: withP('Total. (15.5) Plus de'), odd: '2.72', key: 'fifa-tot-o-15.5', category: 'Total' as const },
+      { label: withP('Total. (15.5) Moins de'), odd: '1.435', key: 'fifa-tot-u-15.5', category: 'Total' as const },
+      { label: withP('Total. (16.5) Plus de'), odd: '3.83', key: 'fifa-tot-o-16.5', category: 'Total' as const },
+      { label: withP('Total. (16.5) Moins de'), odd: '1.22', key: 'fifa-tot-u-16.5', category: 'Total' as const },
 
       // Total 1 & Total 2 (Nomenclature stricte : Total 1. (X.5) Plus de / Moins de)
       { label: withP('Total 1. (1.5) Plus de'), odd: isHalf ? '1.14' : '2.24', key: 't1-o-1.5', category: 'Total' as const },
@@ -760,14 +864,16 @@ export default function StudioCreationScreen({ navigation }: any) {
       { label: withP('Chaque Equipe va marquer (2) Ou Plus - Non'), odd: '2.35', key: 'btts2-non', category: 'Buts' as const },
       { label: withP('Chaque Equipe va marquer (3) Ou Plus - Oui'), odd: '2.65', key: 'btts3-oui', category: 'Buts' as const },
       { label: withP('Chaque Equipe va marquer (3) Ou Plus - Non'), odd: '1.43', key: 'btts3-non', category: 'Buts' as const },
-      { label: withP('Chaque Equipe va marquer (5) Ou Plus - Oui'), odd: '1.47', key: 'btts5-oui', category: 'Buts' as const },
-      { label: withP('Chaque Equipe va marquer (5) Ou Plus - Non'), odd: '2.5', key: 'btts5-non', category: 'Buts' as const },
-      { label: withP('Chaque Equipe va marquer (6) Ou Plus - Oui'), odd: '2.15', key: 'btts6-oui', category: 'Buts' as const },
-      { label: withP('Chaque Equipe va marquer (6) Ou Plus - Non'), odd: '1.63', key: 'btts6-non', category: 'Buts' as const },
-      { label: withP('Chaque Equipe va marquer (7) Ou Plus - Oui'), odd: '3.6', key: 'btts7-oui', category: 'Buts' as const },
-      { label: withP('Chaque Equipe va marquer (7) Ou Plus - Non'), odd: '1.24', key: 'btts7-non', category: 'Buts' as const },
-      { label: withP('Chaque Equipe va marquer (8) Ou Plus - Oui'), odd: '6.85', key: 'btts8-oui', category: 'Buts' as const },
-      { label: withP('Chaque Equipe va marquer (8) Ou Plus - Non'), odd: '1.06', key: 'btts8-non', category: 'Buts' as const },
+      { label: withP('Chaque Équipe va marquer (4) Ou Plus - Oui'), odd: '1.05', key: 'btts4-oui', category: 'Buts' as const },
+      { label: withP('Chaque Équipe va marquer (4) Ou Plus - Non'), odd: '6.54', key: 'btts4-non', category: 'Buts' as const },
+      { label: withP('Chaque Équipe va marquer (5) Ou Plus - Oui'), odd: '1.305', key: 'btts5-oui', category: 'Buts' as const },
+      { label: withP('Chaque Équipe va marquer (5) Ou Plus - Non'), odd: '3.13', key: 'btts5-non', category: 'Buts' as const },
+      { label: withP('Chaque Équipe va marquer (6) Ou Plus - Oui'), odd: '1.895', key: 'btts6-oui', category: 'Buts' as const },
+      { label: withP('Chaque Équipe va marquer (6) Ou Plus - Non'), odd: '1.896', key: 'btts6-non', category: 'Buts' as const },
+      { label: withP('Chaque Équipe va marquer (7) Ou Plus - Oui'), odd: '3.144', key: 'btts7-oui', category: 'Buts' as const },
+      { label: withP('Chaque Équipe va marquer (7) Ou Plus - Non'), odd: '1.325', key: 'btts7-non', category: 'Buts' as const },
+      { label: withP('Chaque Équipe va marquer (8) Ou Plus - Oui'), odd: '6.49', key: 'btts8-oui', category: 'Buts' as const },
+      { label: withP('Chaque Équipe va marquer (8) Ou Plus - Non'), odd: '1.075', key: 'btts8-non', category: 'Buts' as const },
       { label: withP('Prochain but. Equipe 1 (1)'), odd: '1.68', key: 'nb-1-e1', category: 'Buts' as const },
       { label: withP('Prochain but. Equipe 2 (1)'), odd: '2.05', key: 'nb-1-e2', category: 'Buts' as const },
 
@@ -781,21 +887,36 @@ export default function StudioCreationScreen({ navigation }: any) {
       { label: withP('Handicap. 1 (+0.5)'), odd: '1.31', key: 'hc-1-+0.5', category: 'Handicap' as const },
       { label: withP('Handicap. 2 (-0.5)'), odd: '3.18', key: 'hc-2--0.5', category: 'Handicap' as const },
 
-      // Score Exact directement dans les pronostics rapides !
-      { label: withP('Score exact. 1-0'), odd: '6.50', key: 'cs-1-0', category: 'Score' as const, scoreHome: 1, scoreAway: 0 },
-      { label: withP('Score exact. 2-0'), odd: '8.00', key: 'cs-2-0', category: 'Score' as const, scoreHome: 2, scoreAway: 0 },
-      { label: withP('Score exact. 2-1'), odd: '8.50', key: 'cs-2-1', category: 'Score' as const, scoreHome: 2, scoreAway: 1 },
-      { label: withP('Score exact. 3-0'), odd: '13.00', key: 'cs-3-0', category: 'Score' as const, scoreHome: 3, scoreAway: 0 },
-      { label: withP('Score exact. 3-1'), odd: '13.00', key: 'cs-3-1', category: 'Score' as const, scoreHome: 3, scoreAway: 1 },
-      { label: withP('Score exact. 1-1'), odd: '6.00', key: 'cs-1-1', category: 'Score' as const, scoreHome: 1, scoreAway: 1 },
-      { label: withP('Score exact. 0-0'), odd: '9.00', key: 'cs-0-0', category: 'Score' as const, scoreHome: 0, scoreAway: 0 },
-      { label: withP('Score exact. 2-2'), odd: '13.00', key: 'cs-2-2', category: 'Score' as const, scoreHome: 2, scoreAway: 2 },
-      { label: withP('Score exact. 0-1'), odd: '9.50', key: 'cs-0-1', category: 'Score' as const, scoreHome: 0, scoreAway: 1 },
-      { label: withP('Score exact. 0-2'), odd: '15.00', key: 'cs-0-2', category: 'Score' as const, scoreHome: 0, scoreAway: 2 },
-      { label: withP('Score exact. 1-2'), odd: '11.00', key: 'cs-1-2', category: 'Score' as const, scoreHome: 1, scoreAway: 2 },
-      { label: withP('Score exact. 1-3'), odd: '23.00', key: 'cs-1-3', category: 'Score' as const, scoreHome: 1, scoreAway: 3 },
+      // Score Exact directement dans les pronostics rapides (FIFA 38 issues ou Football réel)
+      ...(isFifaLeagueActive
+        ? [
+            ...FIFA_EXACT_SCORE_COLUMNS_REGULAR.home,
+            ...FIFA_EXACT_SCORE_COLUMNS_REGULAR.draw,
+            ...FIFA_EXACT_SCORE_COLUMNS_REGULAR.away,
+          ].map(({ score: [h, a], odd: baseOdd }) => ({
+            label: withP(`Score exact. ${h}-${a}`),
+            odd: isHalf ? estimateFifaExactScoreOdd(h, a, predictionPeriod) : formatCleanOdds(baseOdd),
+            key: `cs-${h}-${a}`,
+            category: 'Score' as const,
+            scoreHome: h,
+            scoreAway: a,
+          }))
+        : [
+            { label: withP('Score exact. 1-0'), odd: '6.50', key: 'cs-1-0', category: 'Score' as const, scoreHome: 1, scoreAway: 0 },
+            { label: withP('Score exact. 2-0'), odd: '8.00', key: 'cs-2-0', category: 'Score' as const, scoreHome: 2, scoreAway: 0 },
+            { label: withP('Score exact. 2-1'), odd: '8.50', key: 'cs-2-1', category: 'Score' as const, scoreHome: 2, scoreAway: 1 },
+            { label: withP('Score exact. 3-0'), odd: '13.00', key: 'cs-3-0', category: 'Score' as const, scoreHome: 3, scoreAway: 0 },
+            { label: withP('Score exact. 3-1'), odd: '13.00', key: 'cs-3-1', category: 'Score' as const, scoreHome: 3, scoreAway: 1 },
+            { label: withP('Score exact. 1-1'), odd: '6.00', key: 'cs-1-1', category: 'Score' as const, scoreHome: 1, scoreAway: 1 },
+            { label: withP('Score exact. 0-0'), odd: '9.00', key: 'cs-0-0', category: 'Score' as const, scoreHome: 0, scoreAway: 0 },
+            { label: withP('Score exact. 2-2'), odd: '13.00', key: 'cs-2-2', category: 'Score' as const, scoreHome: 2, scoreAway: 2 },
+            { label: withP('Score exact. 0-1'), odd: '9.50', key: 'cs-0-1', category: 'Score' as const, scoreHome: 0, scoreAway: 1 },
+            { label: withP('Score exact. 0-2'), odd: '15.00', key: 'cs-0-2', category: 'Score' as const, scoreHome: 0, scoreAway: 2 },
+            { label: withP('Score exact. 1-2'), odd: '11.00', key: 'cs-1-2', category: 'Score' as const, scoreHome: 1, scoreAway: 2 },
+            { label: withP('Score exact. 1-3'), odd: '23.00', key: 'cs-1-3', category: 'Score' as const, scoreHome: 1, scoreAway: 3 },
+          ]),
     ];
-  }, [homeTeam, awayTeam, predictionPeriod]);
+  }, [homeTeam, awayTeam, predictionPeriod, isFifaLeagueActive]);
 
   // Suggestions filtrées selon l'onglet actif
   const smartPredictions = useMemo(() => {
@@ -817,7 +938,7 @@ export default function StudioCreationScreen({ navigation }: any) {
     const chipKey = `cs-${h}-${a}`;
     setSelectedPredKey(chipKey);
     setSelectedOptionLabel(exactScoreLabel(h, a));
-    setOdd(estimateExactScoreOdd(h, a));
+    setOdd(resolveExactScoreOdd(h, a, predictionPeriod));
   };
 
   const handleSelectQuickPrediction = (pred: {
@@ -1083,6 +1204,117 @@ export default function StudioCreationScreen({ navigation }: any) {
     setAddedEvents(addedEvents.filter((e) => e.id !== id));
   };
 
+  const handleAddYahtzeeEvent = () => {
+    const opt =
+      ALL_YAHTZEE_OPTIONS.find((o) => o.id === yzOptionId) || ALL_YAHTZEE_OPTIONS[0];
+    const finalTime = matchTime.trim() || getCurrentTimeFormatted();
+    const finalDate = matchDate.trim() || getCurrentDateFormatted();
+    const dt = combineDateAndTime(finalDate, finalTime);
+    const code = (yzRoundCode || '').trim() || generateYahtzeeRoundNumber(addedEvents.length);
+    const newEv: MatchEvent = {
+      id: `studio-yz-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      sport: 'Yahtzee',
+      league: "Yahtzee. Poker d'as",
+      date: dt.formatted,
+      startDate: dt.toISOString(),
+      matchTime: finalTime,
+      matchDate: finalDate,
+      homeTeam: { name: 'Player 1' },
+      awayTeam: { name: 'Player 2' },
+      prediction: normalizeYahtzeePredictionLabel(opt.predictionLabel),
+      odd: opt.odd,
+      status: 'Accepté',
+      isLive: true,
+      isYahtzee: true,
+      badge: 'YAHTZEE',
+      roundCode: code,
+      durationSeconds: 60,
+      gameCategory: 'yahtzee',
+    };
+    setAddedEvents((prev) => [...prev, newEv]);
+    const nextNum = parseInt(code, 10);
+    setYzRoundCode(Number.isFinite(nextNum) ? String(nextNum + 1) : generateYahtzeeRoundNumber(addedEvents.length + 1));
+  };
+
+  const handleAddIndianPokerEvent = () => {
+    const opt =
+      ALL_INDIAN_POKER_OPTIONS.find((o) => o.id === ipOptionId) || ALL_INDIAN_POKER_OPTIONS[0];
+    const finalTime = matchTime.trim() || getCurrentTimeFormatted();
+    const finalDate = matchDate.trim() || getCurrentDateFormatted();
+    const dt = combineDateAndTime(finalDate, finalTime);
+    const code = (ipRoundCode || '').trim() || generateIndianPokerRoundNumber(addedEvents.length);
+    const newEv: MatchEvent = {
+      id: `studio-ip-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      sport: 'Cyber Poker',
+      league: 'Cyber Poker. IndianPoker',
+      date: dt.formatted,
+      startDate: dt.toISOString(),
+      matchTime: finalTime,
+      matchDate: finalDate,
+      homeTeam: { name: 'Joueur 1' },
+      awayTeam: { name: 'Joueur 2' },
+      prediction: normalizeIndianPokerPredictionLabel(opt.predictionLabel),
+      odd: opt.odd,
+      status: 'Accepté',
+      isLive: true,
+      isIndianPoker: true,
+      badge: 'INDIANPOKER',
+      roundCode: code,
+      durationSeconds: 60,
+      gameCategory: 'indianpoker',
+    };
+    setAddedEvents((prev) => [...prev, newEv]);
+    const nextNum = parseInt(code, 10);
+    setIpRoundCode(Number.isFinite(nextNum) ? String(nextNum + 1) : generateIndianPokerRoundNumber(addedEvents.length + 1));
+  };
+
+  const handleAddTvPokerEvent = () => {
+    const opt = STUDIO_TV_POKER_OPTIONS[tvPokerOptIdx] || STUDIO_TV_POKER_OPTIONS[0];
+    const finalTime = matchTime.trim() || getCurrentTimeFormatted();
+    const finalDate = matchDate.trim() || getCurrentDateFormatted();
+    const dt = combineDateAndTime(finalDate, finalTime);
+    const code = (tvPokerRoundCode || '').trim() || generateRoundCode();
+    const newEv: MatchEvent = {
+      id: `studio-pk-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      sport: 'Cyber-Sport',
+      league: 'TvBet. POKER',
+      date: dt.formatted,
+      startDate: dt.toISOString(),
+      matchTime: finalTime,
+      matchDate: finalDate,
+      homeTeam: { name: 'Main 1' },
+      awayTeam: { name: 'Main 6' },
+      prediction: opt.prediction,
+      odd: opt.odd,
+      status: 'Accepté',
+      isLive: true,
+      isPoker: true,
+      badge: 'POKE',
+      roundCode: code,
+      durationSeconds: 180,
+      gameCategory: 'poker',
+    };
+    setAddedEvents((prev) => [...prev, newEv]);
+    setTvPokerRoundCode(generateRoundCode());
+  };
+
+  const handleSendToCoupon = () => {
+    if (addedEvents.length === 0) {
+      Alert.alert('Attention', 'Ajoute au moins un événement pour envoyer au Coupon.');
+      return;
+    }
+    const couponStore = useCouponStore.getState();
+    couponStore.clearCoupon();
+    addedEvents.forEach((ev) => {
+      couponStore.addEvent(ev);
+    });
+    if (numericStake >= 90) {
+      couponStore.setStake(Math.floor(numericStake));
+    }
+    couponStore.setTicketType(addedEvents.length > 1 ? 'Combiné' : 'Simple');
+    navigation.navigate('MainTabs', { screen: 'CouponTab' });
+  };
+
   const handleSaveCoupon = () => {
     const finalPlacedTime = placedTime.trim() || getCurrentTimeFormatted();
     const finalPlacedDate = placedDate.trim() || getCurrentDateFormatted();
@@ -1097,7 +1329,7 @@ export default function StudioCreationScreen({ navigation }: any) {
     let eventsToSave = [...addedEvents];
 
     // Ajout automatique uniquement si le formulaire est entièrement rempli (aucun événement fictif)
-    if (eventsToSave.length === 0 && selectedLeague && homeTeam && awayTeam) {
+    if (eventsToSave.length === 0 && studioGameMode === 'sports' && selectedLeague && homeTeam && awayTeam) {
       const numericOdd = parseFloat(odd.replace(',', '.')) || 1.85;
       const isFifa =
         leagueCategory === 'fifa' ||
@@ -1141,7 +1373,7 @@ export default function StudioCreationScreen({ navigation }: any) {
         isLive: evIsLive,
         isFifa,
         elapsedSeconds: customElapsedSec,
-        gameCategory: 'sports',
+        gameCategory: isFifa ? 'esports' : 'sports',
       };
       if (studioScoreFinal) {
         (autoEv as any).scoreFinal = studioScoreFinal;
@@ -1160,22 +1392,46 @@ export default function StudioCreationScreen({ navigation }: any) {
 
     const rawCustomId = customId.trim();
     const finalId = rawCustomId !== '' ? normalizeTicketIdPrefix(rawCustomId) : generateCouponId();
+    const allIndianPoker =
+      eventsToSave.length > 0 && eventsToSave.every((e) => isIndianPokerEvent(e));
+    const allYahtzee =
+      !allIndianPoker && eventsToSave.length > 0 && eventsToSave.every((e) => isYahtzeeEvent(e));
+    const allPoker =
+      !allIndianPoker &&
+      !allYahtzee &&
+      eventsToSave.length > 0 &&
+      eventsToSave.every(
+        (e) =>
+          !isIndianPokerEvent(e) &&
+          !isYahtzeeEvent(e) &&
+          (e.gameCategory === 'poker' || e.isPoker || String(e.league || '').toLowerCase().includes('tvbet'))
+      );
     const hasFifa = eventsToSave.some(
       (e) =>
-        e.isFifa ||
-        e.sport === 'FIFA' ||
-        (e.league &&
-          (e.league.toUpperCase().includes('FIFA') ||
-            e.league.toUpperCase().includes('FC 2') ||
-            e.league.toUpperCase().includes('5X5 RUSH')))
+        !isIndianPokerEvent(e) &&
+        !isYahtzeeEvent(e) &&
+        (e.isFifa ||
+          e.sport === 'FIFA' ||
+          (e.league &&
+            (e.league.toUpperCase().includes('FIFA') ||
+              e.league.toUpperCase().includes('FC 2') ||
+              e.league.toUpperCase().includes('5X5 RUSH'))))
+    );
+    const hasSpecialLive = eventsToSave.some(
+      (e) => isIndianPokerEvent(e) || isYahtzeeEvent(e) || Boolean(e.isPoker)
     );
     const hasLive =
-      isLiveBadge || hasFifa || eventsToSave.some((e) => e.isLive || e.isFifa || e.sport === 'FIFA');
+      isLiveBadge ||
+      hasFifa ||
+      hasSpecialLive ||
+      eventsToSave.some((e) => e.isLive || e.isFifa || e.sport === 'FIFA');
     const calculatedOdds = eventsToSave.reduce((acc, ev) => acc * (ev.odd || 1), 1);
+    const displayOdds = Math.floor((calculatedOdds + 1e-12) * 1000) / 1000;
     const calculatedPayout = Math.round(numericStake * calculatedOdds * 100) / 100;
 
     const newCoupon: BetSlip = {
       id: finalId,
+      ticketNumber: finalId,
       createdAt: placedDateTime.formatted,
       startDate: matchIso,
       matchTime: finalTime,
@@ -1183,23 +1439,64 @@ export default function StudioCreationScreen({ navigation }: any) {
       type: eventsToSave.length > 1 ? 'Combiné' : 'Simple',
       eventsCount: eventsToSave.length,
       completedCount: 0,
-      totalOdds: Math.round(calculatedOdds * 1000) / 1000,
+      totalOdds: displayOdds,
       stake: numericStake,
       potentialPayout: calculatedPayout,
       status: 'Accepté',
       isLive: hasLive,
-      sport: hasFifa ? 'FIFA' : 'Football',
-      league: eventsToSave[0]?.league || selectedLeague || (hasFifa ? 'FIFA. FC 26. 5x5 Rush. Superligue' : 'Football'),
+      sport: allIndianPoker
+        ? 'Cyber Poker'
+        : allYahtzee
+          ? 'Yahtzee'
+          : allPoker
+            ? 'Cyber-Sport'
+            : hasFifa
+              ? 'FIFA'
+              : 'Football',
+      league:
+        eventsToSave[0]?.league ||
+        selectedLeague ||
+        (hasFifa ? 'FIFA. FC 26. 5x5 Rush. Superligue' : 'Football'),
+      badge: allIndianPoker ? 'INDIANPOKER' : allYahtzee ? 'YAHTZEE' : allPoker ? 'POKE' : undefined,
+      roundCode:
+        allIndianPoker || allYahtzee || allPoker ? eventsToSave[0]?.roundCode : undefined,
+      drawNumber:
+        allIndianPoker || allYahtzee || allPoker ? eventsToSave[0]?.roundCode : undefined,
       events: eventsToSave.map((ev) => {
+        const evIsIndianPoker = isIndianPokerEvent(ev);
+        const evIsYahtzee = !evIsIndianPoker && isYahtzeeEvent(ev);
+        const evIsPoker =
+          !evIsIndianPoker &&
+          !evIsYahtzee &&
+          (ev.gameCategory === 'poker' ||
+            Boolean(ev.isPoker) ||
+            String(ev.league || '').toLowerCase().includes('tvbet'));
+
         const evTime = eventsToSave.length === 1 || !ev.matchTime ? finalTime : ev.matchTime;
         const evDateStr = eventsToSave.length === 1 || !ev.matchDate ? finalDate : ev.matchDate;
         const evDateTime = combineDateAndTime(evDateStr, evTime);
         const evDate = eventsToSave.length === 1 || !ev.date ? evDateTime.formatted : ev.date;
-        const evStartDate = eventsToSave.length === 1 || !ev.startDate ? evDateTime.toISOString() : ev.startDate;
+        const evStartDate =
+          eventsToSave.length === 1 || !ev.startDate ? evDateTime.toISOString() : ev.startDate;
+
+        // Préserver intégralement les événements IndianPoker, Yahtzee & TvBet Poker dans un combiné mixte
+        if (evIsIndianPoker || evIsYahtzee || evIsPoker) {
+          return {
+            ...ev,
+            date: evDate,
+            startDate: evStartDate,
+            matchTime: evTime,
+            matchDate: evDateStr,
+            status: 'Accepté' as const,
+            isLive: true,
+          };
+        }
+
         const evIsFifa = Boolean(
           ev.isFifa ||
-          ev.sport === 'FIFA' ||
-          (ev.league && (ev.league.toUpperCase().includes('FIFA') || ev.league.toUpperCase().includes('FC ')))
+            ev.sport === 'FIFA' ||
+            (ev.league &&
+              (ev.league.toUpperCase().includes('FIFA') || ev.league.toUpperCase().includes('FC ')))
         );
         const evHomeName = typeof ev.homeTeam === 'string' ? ev.homeTeam : ev.homeTeam?.name;
         const evAwayName = typeof ev.awayTeam === 'string' ? ev.awayTeam : ev.awayTeam?.name;
@@ -1208,7 +1505,7 @@ export default function StudioCreationScreen({ navigation }: any) {
         const resolvedElapsed = ev.elapsedSeconds ?? parseElapsedMMSS(liveElapsedInput);
         const mappedEv: MatchEvent = {
           ...ev,
-          sport: evIsFifa ? 'FIFA' : (ev.sport || 'Football'),
+          sport: evIsFifa ? 'FIFA' : ev.sport || 'Football',
           prediction: normalizeBetSelectionLabel(ev.prediction, evHomeName, evAwayName),
           date: evDate,
           startDate: evStartDate,
@@ -1227,14 +1524,22 @@ export default function StudioCreationScreen({ navigation }: any) {
       isForSale: enableCashout,
       cashoutAmount: parseInt(customCashoutAmount, 10) || Math.round(numericStake * 0.94),
       shareCode: generateShareCode(),
-      gameCategory: hasFifa ? 'esports' : 'sports',
+      gameCategory: allIndianPoker
+        ? 'indianpoker'
+        : allYahtzee
+          ? 'yahtzee'
+          : allPoker
+            ? 'poker'
+            : hasFifa
+              ? 'esports'
+              : 'sports',
     };
 
     addCoupon(newCoupon);
 
     Alert.alert(
       'Coupon Enregistré !',
-      `Coupon ${newCoupon.type} № ${finalId}\nCote: ${newCoupon.totalOdds}\nGains potentiels: ${potentialPayout.toLocaleString(
+      `Coupon ${newCoupon.type} № ${finalId}\nÉvénements: ${newCoupon.eventsCount} • Cote: ${formatCleanOdds(newCoupon.totalOdds)}\nGains potentiels: ${calculatedPayout.toLocaleString(
         'fr-FR'
       )} ₣\n\nLe coupon a été ajouté avec succès à votre Historique !`,
       [
@@ -1323,123 +1628,420 @@ export default function StudioCreationScreen({ navigation }: any) {
         keyboardShouldPersistTaps="always"
         keyboardDismissMode="none"
       >
-        {/* Banner : Création guidée */}
-        <View style={styles.bannerBox}>
-          <View style={styles.bannerIconBox}>
-            <MaterialCommunityIcons name="ticket-percent-outline" size={24} color={Colors.primaryAccent} />
+        {/* Banner Moderne : Studio Combiné Mixte Multi-Jeux */}
+        <View style={styles.modernHeroBanner}>
+          <View style={styles.modernHeroTopRow}>
+            <View style={styles.modernHeroIconWrap}>
+              <MaterialCommunityIcons name="layers-triple" size={22} color="#FFFFFF" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.modernHeroTitle}>Studio Combiné Mixte Pro</Text>
+              <Text style={styles.modernHeroSub}>
+                Combinez Football, FIFA, Yahtzee, IndianPoker & TvBet Poker sur un même ticket.
+              </Text>
+            </View>
+            {addedEvents.length > 0 && (
+              <View style={styles.modernHeroCountPill}>
+                <Text style={styles.modernHeroCountNum}>{addedEvents.length}</Text>
+                <Text style={styles.modernHeroCountLbl}>
+                  {addedEvents.length > 1 ? 'paris' : 'pari'}
+                </Text>
+              </View>
+            )}
           </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.bannerTitle}>Création Pro & Hiérarchie Équipes</Text>
-            <Text style={styles.bannerSubtitle}>
-              Sélectionnez un championnat pour charger et configurer ses équipes en 1 clic.
-            </Text>
-          </View>
+
+          {/* Barre de sélection rapide du type de jeu */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.gameModeRow}
+          >
+            <TouchableOpacity
+              style={[styles.gameModePill, studioGameMode === 'sports' && styles.gameModePillActive]}
+              onPress={() => setStudioGameMode('sports')}
+              activeOpacity={0.8}
+            >
+              <OneXBetFootballIcon
+                size={15}
+                color={studioGameMode === 'sports' ? '#FFFFFF' : '#475569'}
+              />
+              <Text style={[styles.gameModeText, studioGameMode === 'sports' && styles.gameModeTextActive]}>
+                Foot & FIFA
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.gameModePill, studioGameMode === 'indianpoker' && styles.gameModePillActiveGreen]}
+              onPress={() => setStudioGameMode('indianpoker')}
+              activeOpacity={0.8}
+            >
+              <IndianPokerChipIcon
+                size={16}
+                variant="monochrome"
+                color={studioGameMode === 'indianpoker' ? '#FFFFFF' : '#16874E'}
+                cutoutColor={studioGameMode === 'indianpoker' ? '#16874E' : '#FFFFFF'}
+              />
+              <Text style={[styles.gameModeText, studioGameMode === 'indianpoker' && styles.gameModeTextActive]}>
+                IndianPoker
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.gameModePill, studioGameMode === 'yahtzee' && styles.gameModePillActiveTeal]}
+              onPress={() => setStudioGameMode('yahtzee')}
+              activeOpacity={0.8}
+            >
+              <YahtzeeDiceIcon
+                size={16}
+                color={studioGameMode === 'yahtzee' ? '#FFFFFF' : '#0F766E'}
+                cutoutColor={studioGameMode === 'yahtzee' ? '#0F766E' : '#FFFFFF'}
+              />
+              <Text style={[styles.gameModeText, studioGameMode === 'yahtzee' && styles.gameModeTextActive]}>
+                Yahtzee
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.gameModePill, studioGameMode === 'poker' && styles.gameModePillActiveAmber]}
+              onPress={() => setStudioGameMode('poker')}
+              activeOpacity={0.8}
+            >
+              <OneXBetPokerCardsIcon
+                size={16}
+                color={studioGameMode === 'poker' ? '#FFFFFF' : '#B45309'}
+                cutoutColor={studioGameMode === 'poker' ? '#D97706' : '#FFFFFF'}
+              />
+              <Text style={[styles.gameModeText, studioGameMode === 'poker' && styles.gameModeTextActive]}>
+                TvBet Poker
+              </Text>
+            </TouchableOpacity>
+          </ScrollView>
         </View>
 
-        {/* Section 1 : IDENTITÉ */}
+        {/* Section 1 : IDENTITÉ & HORAIRES (Compact repliable) */}
         <View style={styles.card}>
-          <Text style={styles.cardSectionTitle}>IDENTITÉ DU TICKET</Text>
-          <Text style={styles.fieldLabel}>ID personnalisé optionnel</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="Ex: 95574662089"
-            value={customId}
-            onChangeText={setCustomId}
-            keyboardType="numeric"
-          />
-          <Text style={styles.helperText}>
-            11 chiffres, commence par 95. Vide = numéro généré automatiquement.
-          </Text>
-
-          {/* Checkboxes */}
-          <View style={{ flexDirection: 'row', gap: 16, marginTop: 8 }}>
-            <TouchableOpacity style={styles.checkboxRow} onPress={() => setHasCustomBadge(!hasCustomBadge)}>
-              <Ionicons
-                name={hasCustomBadge ? 'checkbox' : 'square-outline'}
-                size={20}
-                color={hasCustomBadge ? Colors.primaryAccent : Colors.textSubtle}
-              />
-              <Text style={styles.checkboxLabel}>Badge coupon</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity style={styles.checkboxRow} onPress={() => setIsLiveBadge(!isLiveBadge)}>
-              <Ionicons
-                name={isLiveBadge ? 'checkbox' : 'square-outline'}
-                size={20}
-                color={isLiveBadge ? Colors.primaryAccent : Colors.textSubtle}
-              />
-              <Text style={styles.checkboxLabel}>
-                <Text style={{ color: Colors.liveRed }}>• </Text>Badge En Direct
+          <TouchableOpacity
+            style={styles.collapsibleHeaderRow}
+            activeOpacity={0.75}
+            onPress={() => setIdentityExpanded(!identityExpanded)}
+          >
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.cardSectionTitle, { marginBottom: 2 }]}>
+                IDENTITÉ & HORAIRES
               </Text>
-            </TouchableOpacity>
-          </View>
+              <Text style={styles.collapsibleSummary} numberOfLines={1}>
+                {customId.trim() ? `№ ${customId.trim()}` : 'ID auto'} • {matchDate} ({matchTime})
+                {isLiveBadge ? ' • En direct' : ''}
+              </Text>
+            </View>
+            <View style={styles.collapsibleToggleChip}>
+              <Text style={styles.collapsibleToggleText}>
+                {identityExpanded ? 'Réduire' : 'Modifier'}
+              </Text>
+              <Ionicons
+                name={identityExpanded ? 'chevron-up' : 'chevron-down'}
+                size={14}
+                color={Colors.primary}
+              />
+            </View>
+          </TouchableOpacity>
 
-          {isLiveBadge && (
+          {identityExpanded && (
             <View style={{ marginTop: 10 }}>
-              <Text style={[styles.helperText, { marginTop: 0, marginBottom: 4 }]}>
-                Temps écoulé initial (MM:SS) — affiché dans « EN DIRECT • temps écoulé : XX:XX »
-              </Text>
+              <Text style={styles.fieldLabel}>ID personnalisé optionnel</Text>
               <TextInput
                 style={styles.input}
-                placeholder="Ex: 22:10"
-                value={liveElapsedInput}
-                onChangeText={setLiveElapsedInput}
+                placeholder="Ex: 95574662089"
+                value={customId}
+                onChangeText={setCustomId}
+                keyboardType="numeric"
               />
+              <Text style={styles.helperText}>
+                11 chiffres, commence par 95. Vide = numéro généré automatiquement.
+              </Text>
+
+              {/* Checkboxes */}
+              <View style={{ flexDirection: 'row', gap: 16, marginTop: 8 }}>
+                <TouchableOpacity style={styles.checkboxRow} onPress={() => setHasCustomBadge(!hasCustomBadge)}>
+                  <Ionicons
+                    name={hasCustomBadge ? 'checkbox' : 'square-outline'}
+                    size={20}
+                    color={hasCustomBadge ? Colors.primaryAccent : Colors.textSubtle}
+                  />
+                  <Text style={styles.checkboxLabel}>Badge coupon</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity style={styles.checkboxRow} onPress={() => setIsLiveBadge(!isLiveBadge)}>
+                  <Ionicons
+                    name={isLiveBadge ? 'checkbox' : 'square-outline'}
+                    size={20}
+                    color={isLiveBadge ? Colors.primaryAccent : Colors.textSubtle}
+                  />
+                  <Text style={styles.checkboxLabel}>
+                    <Text style={{ color: '#F7413A' }}>• </Text>Badge En Direct
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              {isLiveBadge && (
+                <View style={{ marginTop: 10 }}>
+                  <Text style={[styles.helperText, { marginTop: 0, marginBottom: 4 }]}>
+                    Temps écoulé initial (MM:SS) — affiché dans « EN DIRECT • temps écoulé : XX:XX »
+                  </Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Ex: 22:10"
+                    value={liveElapsedInput}
+                    onChangeText={setLiveElapsedInput}
+                  />
+                </View>
+              )}
+
+              {/* Horodatage de mise du coupon */}
+              <View style={{ marginTop: 12, paddingTop: 10, borderTopWidth: 1, borderTopColor: Colors.border }}>
+                <Text style={[styles.fieldLabel, { marginBottom: 6 }]}>Heure de mise du coupon (Header & Historique)</Text>
+                <View style={{ flexDirection: 'row', gap: 10 }}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.helperText, { marginTop: 0, marginBottom: 4 }]}>Heure de mise (HH:mm)</Text>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="Ex: 14:30"
+                      value={placedTime}
+                      onChangeText={setPlacedTime}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.helperText, { marginTop: 0, marginBottom: 4 }]}>Date de mise (JJ.MM.AAAA)</Text>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="Ex: 21.10.2026"
+                      value={placedDate}
+                      onChangeText={setPlacedDate}
+                    />
+                  </View>
+                </View>
+              </View>
+
+              {/* Horodatage du match */}
+              <View style={{ marginTop: 12, paddingTop: 10, borderTopWidth: 1, borderTopColor: Colors.border }}>
+                <Text style={[styles.fieldLabel, { marginBottom: 6 }]}>Horodatage de l'événement (Début)</Text>
+                <View style={{ flexDirection: 'row', gap: 10 }}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.helperText, { marginTop: 0, marginBottom: 4 }]}>Heure (HH:mm)</Text>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="Ex: 15:45"
+                      value={matchTime}
+                      onChangeText={setMatchTime}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.helperText, { marginTop: 0, marginBottom: 4 }]}>Date (JJ.MM.AAAA)</Text>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="Ex: 02.10.2026"
+                      value={matchDate}
+                      onChangeText={setMatchDate}
+                    />
+                  </View>
+                </View>
+              </View>
             </View>
           )}
-
-          {/* Horodatage de mise du coupon (Header financier & Historique) */}
-          <View style={{ marginTop: 12, paddingTop: 10, borderTopWidth: 1, borderTopColor: Colors.border }}>
-            <Text style={[styles.fieldLabel, { marginBottom: 6 }]}>Heure de mise du coupon (Header & Historique)</Text>
-            <View style={{ flexDirection: 'row', gap: 10 }}>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.helperText, { marginTop: 0, marginBottom: 4 }]}>Heure de mise (HH:mm)</Text>
-                <TextInput
-                  style={styles.input}
-                  placeholder="Ex: 14:30"
-                  value={placedTime}
-                  onChangeText={setPlacedTime}
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.helperText, { marginTop: 0, marginBottom: 4 }]}>Date de mise (JJ.MM.AAAA)</Text>
-                <TextInput
-                  style={styles.input}
-                  placeholder="Ex: 21.10.2026"
-                  value={placedDate}
-                  onChangeText={setPlacedDate}
-                />
-              </View>
-            </View>
-          </View>
-
-          {/* Horodatage du match */}
-          <View style={{ marginTop: 12, paddingTop: 10, borderTopWidth: 1, borderTopColor: Colors.border }}>
-            <Text style={[styles.fieldLabel, { marginBottom: 6 }]}>Horodatage du match (Début du match)</Text>
-            <View style={{ flexDirection: 'row', gap: 10 }}>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.helperText, { marginTop: 0, marginBottom: 4 }]}>Heure (HH:mm)</Text>
-                <TextInput
-                  style={styles.input}
-                  placeholder="Ex: 15:45"
-                  value={matchTime}
-                  onChangeText={setMatchTime}
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.helperText, { marginTop: 0, marginBottom: 4 }]}>Date (JJ.MM.AAAA)</Text>
-                <TextInput
-                  style={styles.input}
-                  placeholder="Ex: 02.10.2026"
-                  value={matchDate}
-                  onChangeText={setMatchDate}
-                />
-              </View>
-            </View>
-          </View>
         </View>
 
-        {/* Section 2 : CHAMPIONNATS & ÉQUIPES STRUCTURÉS */}
+        {/* Panneau Rapide : CYBER POKER. INDIANPOKER */}
+        {studioGameMode === 'indianpoker' && (
+          <View style={styles.card}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <IndianPokerChipIcon size={24} variant="gold-star" />
+                <View>
+                  <Text style={[styles.cardSectionTitle, { marginBottom: 0 }]}>CYBER POKER. INDIANPOKER</Text>
+                  <Text style={styles.helperText}>Joueur 1 VS Joueur 2 • 3 cartes • 1 min</Text>
+                </View>
+              </View>
+              <View style={styles.quickRoundBox}>
+                <Text style={styles.quickRoundLabel}>№</Text>
+                <TextInput
+                  style={styles.quickRoundInput}
+                  value={ipRoundCode}
+                  onChangeText={setIpRoundCode}
+                  keyboardType="numeric"
+                />
+              </View>
+            </View>
+
+            <View style={styles.quickGroupTabsRow}>
+              {[
+                { key: '1x2' as const, label: '1X2' },
+                { key: 'winning_combination' as const, label: 'Combinaison' },
+                { key: 'result_and_hand' as const, label: 'Résultat + Main' },
+              ].map((g) => (
+                <TouchableOpacity
+                  key={g.key}
+                  style={[styles.quickGroupTab, ipGroup === g.key && styles.quickGroupTabActiveGreen]}
+                  onPress={() => {
+                    setIpGroup(g.key);
+                    const first = ALL_INDIAN_POKER_OPTIONS.find((o) => o.marketGroup === g.key);
+                    if (first) setIpOptionId(first.id);
+                  }}
+                >
+                  <Text style={[styles.quickGroupTabText, ipGroup === g.key && { color: '#FFFFFF' }]}>
+                    {g.label}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <View style={styles.quickOptionsGrid}>
+              {ALL_INDIAN_POKER_OPTIONS.filter((o) => o.marketGroup === ipGroup).map((opt) => {
+                const active = ipOptionId === opt.id;
+                return (
+                  <TouchableOpacity
+                    key={opt.id}
+                    style={[styles.quickOptChip, active && styles.quickOptChipActiveGreen]}
+                    onPress={() => setIpOptionId(opt.id)}
+                  >
+                    <Text style={[styles.quickOptLbl, active && { color: '#FFFFFF' }]} numberOfLines={2}>
+                      {opt.optionLabel}
+                    </Text>
+                    <Text style={[styles.quickOptOdd, active && { color: '#DCFCE7' }]}>
+                      {formatCleanOdds(opt.odd)}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            <TouchableOpacity style={[styles.addBtn, { backgroundColor: '#16874E' }]} onPress={handleAddIndianPokerEvent}>
+              <Ionicons name="add-circle" size={18} color="#FFFFFF" />
+              <Text style={styles.addBtnText}>Ajouter IndianPoker au combiné</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
+        {/* Panneau Rapide : YAHTZEE. POKER D'AS */}
+        {studioGameMode === 'yahtzee' && (
+          <View style={styles.card}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <YahtzeeDiceIcon size={24} color="#0F766E" cutoutColor="#FFFFFF" />
+                <View>
+                  <Text style={[styles.cardSectionTitle, { marginBottom: 0 }]}>YAHTZEE. POKER D'AS</Text>
+                  <Text style={styles.helperText}>Player 1 VS Player 2 • 5 dés • 1 min</Text>
+                </View>
+              </View>
+              <View style={styles.quickRoundBox}>
+                <Text style={styles.quickRoundLabel}>№</Text>
+                <TextInput
+                  style={styles.quickRoundInput}
+                  value={yzRoundCode}
+                  onChangeText={setYzRoundCode}
+                  keyboardType="numeric"
+                />
+              </View>
+            </View>
+
+            <View style={styles.quickGroupTabsRow}>
+              {[
+                { key: '1x2' as const, label: '1X2' },
+                { key: 'winning_combination' as const, label: 'Combinaison' },
+                { key: 'result_and_hand' as const, label: 'Résultat + Main' },
+              ].map((g) => (
+                <TouchableOpacity
+                  key={g.key}
+                  style={[styles.quickGroupTab, yzGroup === g.key && styles.quickGroupTabActiveTeal]}
+                  onPress={() => {
+                    setYzGroup(g.key);
+                    const first = ALL_YAHTZEE_OPTIONS.find((o) => o.marketGroup === g.key);
+                    if (first) setYzOptionId(first.id);
+                  }}
+                >
+                  <Text style={[styles.quickGroupTabText, yzGroup === g.key && { color: '#FFFFFF' }]}>
+                    {g.label}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <View style={styles.quickOptionsGrid}>
+              {ALL_YAHTZEE_OPTIONS.filter((o) => o.marketGroup === yzGroup).map((opt) => {
+                const active = yzOptionId === opt.id;
+                return (
+                  <TouchableOpacity
+                    key={opt.id}
+                    style={[styles.quickOptChip, active && styles.quickOptChipActiveTeal]}
+                    onPress={() => setYzOptionId(opt.id)}
+                  >
+                    <Text style={[styles.quickOptLbl, active && { color: '#FFFFFF' }]} numberOfLines={2}>
+                      {opt.optionLabel}
+                    </Text>
+                    <Text style={[styles.quickOptOdd, active && { color: '#CCFBF1' }]}>
+                      {formatCleanOdds(opt.odd)}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            <TouchableOpacity style={[styles.addBtn, { backgroundColor: '#0F766E' }]} onPress={handleAddYahtzeeEvent}>
+              <Ionicons name="add-circle" size={18} color="#FFFFFF" />
+              <Text style={styles.addBtnText}>Ajouter Yahtzee au combiné</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
+        {/* Panneau Rapide : TVBET. POKER */}
+        {studioGameMode === 'poker' && (
+          <View style={styles.card}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <OneXBetPokerCardsIcon size={24} color="#D97706" cutoutColor="#FFFFFF" />
+                <View>
+                  <Text style={[styles.cardSectionTitle, { marginBottom: 0 }]}>TVBET. POKER</Text>
+                  <Text style={styles.helperText}>6 Mains • Tirage TV 3 min</Text>
+                </View>
+              </View>
+              <View style={styles.quickRoundBox}>
+                <Text style={styles.quickRoundLabel}>#</Text>
+                <TextInput
+                  style={[styles.quickRoundInput, { width: 78 }]}
+                  value={tvPokerRoundCode}
+                  onChangeText={setTvPokerRoundCode}
+                />
+              </View>
+            </View>
+
+            <View style={styles.quickOptionsGrid}>
+              {STUDIO_TV_POKER_OPTIONS.map((opt, idx) => {
+                const active = tvPokerOptIdx === idx;
+                return (
+                  <TouchableOpacity
+                    key={`${opt.prediction}-${idx}`}
+                    style={[styles.quickOptChip, active && styles.quickOptChipActiveAmber]}
+                    onPress={() => setTvPokerOptIdx(idx)}
+                  >
+                    <Text style={[styles.quickOptLbl, active && { color: '#FFFFFF' }]} numberOfLines={2}>
+                      {opt.label}
+                    </Text>
+                    <Text style={[styles.quickOptOdd, active && { color: '#FEF3C7' }]}>
+                      {formatCleanOdds(opt.odd)}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            <TouchableOpacity style={[styles.addBtn, { backgroundColor: '#D97706' }]} onPress={handleAddTvPokerEvent}>
+              <Ionicons name="add-circle" size={18} color="#FFFFFF" />
+              <Text style={styles.addBtnText}>Ajouter TvBet Poker au combiné</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
+        {/* Section 2 : CHAMPIONNATS & ÉQUIPES STRUCTURÉS (Mode Football / FIFA) */}
+        {studioGameMode === 'sports' && (
         <View style={styles.card}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
             <Text style={styles.cardSectionTitle}>CHAMPIONNATS & ÉQUIPES</Text>
@@ -1674,18 +2276,27 @@ export default function StudioCreationScreen({ navigation }: any) {
               </View>
             )}
             <View style={{ flex: 1 }}>
-              <Text style={styles.activeLeagueTitle} numberOfLines={1}>
-                {selectedLeague || 'Aucun championnat sélectionné'}
-              </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Text style={[styles.activeLeagueTitle, { flexShrink: 1 }]} numberOfLines={1}>
+                  {selectedLeague || 'Aucun championnat sélectionné'}
+                </Text>
+                {Boolean(selectedLeague) && (
+                  <View style={styles.leagueLockedPill}>
+                    <Ionicons name="lock-closed" size={9.5} color="#0369A1" />
+                    <Text style={styles.leagueLockedPillText}>Fixé</Text>
+                  </View>
+                )}
+              </View>
               <Text style={styles.activeLeagueMeta}>
                 {selectedLeague
-                  ? `${selectedLeagueCountry ? `${selectedLeagueCountry} • ` : ''}${availableLeagueTeams.length} équipes référencées`
+                  ? `${selectedLeagueCountry ? `${selectedLeagueCountry} • ` : ''}${availableLeagueTeams.length} équipes • Reste fixe même si équipe d'une autre ligue`
                   : 'Choisissez un championnat ci-dessus'}
               </Text>
             </View>
             <TouchableOpacity
               style={styles.activeLeagueChangeBtn}
               onPress={() => {
+                setTeamPickerAllowAllLeagues(false);
                 setPickerMode('competition');
                 setPickerModalVisible(true);
               }}
@@ -1697,7 +2308,7 @@ export default function StudioCreationScreen({ navigation }: any) {
           {/* 2. Hiérarchie Directe : ÉQUIPES DU CHAMPIONNAT ACTIF */}
           <View style={styles.leagueTeamsContainer}>
             <View style={styles.leagueTeamsHeader}>
-              <View>
+              <View style={{ flex: 1, paddingRight: 8 }}>
                 <Text style={styles.subCategoryTitle}>2. Équipes du championnat</Text>
                 <Text style={styles.slotHintText}>
                   Slot actif :{' '}
@@ -1707,13 +2318,27 @@ export default function StudioCreationScreen({ navigation }: any) {
                   (cliquez sur une équipe pour l'attribuer)
                 </Text>
               </View>
-              <TouchableOpacity
-                style={styles.addTeamSmallBtn}
-                onPress={() => setCreateTeamModalVisible(true)}
-              >
-                <Ionicons name="add" size={14} color={Colors.primary} />
-                <Text style={styles.addTeamSmallBtnText}>+ Équipe</Text>
-              </TouchableOpacity>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <TouchableOpacity
+                  style={styles.crossLeagueBtn}
+                  onPress={() => {
+                    setTeamPickerAllowAllLeagues(true);
+                    setPickerMode('team');
+                    setPickingTarget(activeSlot);
+                    setPickerModalVisible(true);
+                  }}
+                >
+                  <Ionicons name="globe-outline" size={13} color="#0369A1" />
+                  <Text style={styles.crossLeagueBtnText}>Autres ligues</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.addTeamSmallBtn}
+                  onPress={() => setCreateTeamModalVisible(true)}
+                >
+                  <Ionicons name="add" size={14} color={Colors.primary} />
+                  <Text style={styles.addTeamSmallBtnText}>+ Équipe</Text>
+                </TouchableOpacity>
+              </View>
             </View>
 
             {loadingTeams && (
@@ -1858,13 +2483,14 @@ export default function StudioCreationScreen({ navigation }: any) {
                   <TouchableOpacity
                     style={styles.slotActionBtn}
                     onPress={() => {
+                      setTeamPickerAllowAllLeagues(true);
                       setPickerMode('team');
                       setPickingTarget('home');
                       setPickerModalVisible(true);
                     }}
                   >
                     <Ionicons name="search" size={12} color={Colors.primary} />
-                    <Text style={styles.slotActionBtnText}>Changer</Text>
+                    <Text style={styles.slotActionBtnText}>Tous clubs</Text>
                   </TouchableOpacity>
                 </TouchableOpacity>
 
@@ -1908,13 +2534,14 @@ export default function StudioCreationScreen({ navigation }: any) {
                   <TouchableOpacity
                     style={styles.slotActionBtn}
                     onPress={() => {
+                      setTeamPickerAllowAllLeagues(true);
                       setPickerMode('team');
                       setPickingTarget('away');
                       setPickerModalVisible(true);
                     }}
                   >
                     <Ionicons name="search" size={12} color="#EA580C" />
-                    <Text style={[styles.slotActionBtnText, { color: '#EA580C' }]}>Changer</Text>
+                    <Text style={[styles.slotActionBtnText, { color: '#EA580C' }]}>Tous clubs</Text>
                   </TouchableOpacity>
                 </TouchableOpacity>
               </View>
@@ -2051,7 +2678,7 @@ export default function StudioCreationScreen({ navigation }: any) {
                 </View>
 
                 {/* Scores fréquents groupés : Victoire Domicile / Nul / Victoire Extérieur */}
-                {EXACT_SCORE_GROUPS.map((group) => (
+                {(isFifaLeagueActive ? FIFA_EXACT_SCORE_GROUPS : EXACT_SCORE_GROUPS).map((group) => (
                   <View key={group.key} style={styles.exactGroupRow}>
                     <Text style={[styles.exactGroupLabel, { color: group.color }]} numberOfLines={1}>
                       {group.key === '1' ? homeTeam : group.key === '2' ? awayTeam : 'Nul'}
@@ -2073,7 +2700,9 @@ export default function StudioCreationScreen({ navigation }: any) {
                             <Text style={[styles.exactScoreChipScore, isActive && { color: group.color }]}>
                               {h} - {a}
                             </Text>
-                            <Text style={styles.exactScoreChipOdd}>{estimateExactScoreOdd(h, a)}</Text>
+                            <Text style={styles.exactScoreChipOdd}>
+                              {resolveExactScoreOdd(h, a, predictionPeriod)}
+                            </Text>
                           </TouchableOpacity>
                         );
                       })}
@@ -2144,7 +2773,9 @@ export default function StudioCreationScreen({ navigation }: any) {
                     onPress={() => applyExactScore(exactHome, exactAway)}
                   >
                     <Text style={styles.exactApplyText}>Appliquer</Text>
-                    <Text style={styles.exactApplyOdd}>@ {estimateExactScoreOdd(exactHome, exactAway)}</Text>
+                    <Text style={styles.exactApplyOdd}>
+                      @ {resolveExactScoreOdd(exactHome, exactAway, predictionPeriod)}
+                    </Text>
                   </TouchableOpacity>
                 </View>
               </View>
@@ -2369,41 +3000,96 @@ export default function StudioCreationScreen({ navigation }: any) {
 
           {/* Bouton Ajouter l'Événement */}
           <TouchableOpacity style={styles.addBtn} onPress={handleAddEvent}>
-            <Ionicons name="add" size={18} color="#fff" />
-            <Text style={styles.addBtnText}>Ajouter l'événement au coupon</Text>
+            <Ionicons name="add-circle" size={18} color="#fff" />
+            <Text style={styles.addBtnText}>Ajouter le match au combiné</Text>
           </TouchableOpacity>
         </View>
+        )}
 
-        {/* Section 3 : ÉVÉNEMENTS DU COUPON (Liste) */}
+        {/* Section 3 : ÉVÉNEMENTS DU COUPON MIXTE (Liste avec icônes réelles) */}
         <View style={styles.card}>
-          <Text style={styles.cardSectionTitle}>ÉVÉNEMENTS DU TICKET ({addedEvents.length})</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+            <Text style={[styles.cardSectionTitle, { marginBottom: 0 }]}>
+              ÉVÉNEMENTS DU TICKET ({addedEvents.length})
+            </Text>
+            {addedEvents.length > 0 && (
+              <TouchableOpacity onPress={() => setAddedEvents([])} style={styles.clearBasketBtn}>
+                <Ionicons name="trash-outline" size={13} color="#EF4444" />
+                <Text style={styles.clearBasketText}>Vider</Text>
+              </TouchableOpacity>
+            )}
+          </View>
           {addedEvents.length === 0 ? (
             <Text style={styles.emptyNote}>
-              Aucun match ajouté. Cliquez sur « Ajouter l'événement » ci-dessus ou importez un match en direct.
+              Aucun événement ajouté. Sélectionnez un jeu ci-dessus (Foot/FIFA, IndianPoker, Yahtzee ou TvBet Poker) et ajoutez vos sélections pour créer un combiné mixte !
             </Text>
           ) : (
-            addedEvents.map((ev, idx) => (
-              <View key={ev.id} style={styles.addedItem}>
-                <Text style={styles.addedIndex}>{idx + 1}.</Text>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.addedLeague}>{ev.league}</Text>
-                  <Text style={styles.addedMatchTeams}>
-                    {ev.homeTeam.name} vs {ev.awayTeam.name}
-                  </Text>
-                  <Text style={styles.addedLabel}>{ev.prediction}</Text>
+            addedEvents.map((ev, idx) => {
+              const evIsIp = isIndianPokerEvent(ev);
+              const evIsYz = !evIsIp && isYahtzeeEvent(ev);
+              const evIsPk =
+                !evIsIp &&
+                !evIsYz &&
+                (ev.gameCategory === 'poker' || Boolean(ev.isPoker) || String(ev.league || '').toLowerCase().includes('tvbet'));
+              const evIsFifa =
+                !evIsIp &&
+                !evIsYz &&
+                !evIsPk &&
+                (Boolean(ev.isFifa) ||
+                  String(ev.sport || '').toUpperCase().includes('FIFA') ||
+                  String(ev.league || '').toUpperCase().includes('FIFA'));
+              const gameTag = evIsIp
+                ? { label: 'INDIANPOKER', bg: '#DCFCE7', fg: '#15803D' }
+                : evIsYz
+                  ? { label: 'YAHTZEE', bg: '#CCFBF1', fg: '#0F766E' }
+                  : evIsPk
+                    ? { label: 'POKER', bg: '#FEF3C7', fg: '#B45309' }
+                    : evIsFifa
+                      ? { label: 'FIFA', bg: '#E0F2FE', fg: '#0369A1' }
+                      : { label: 'FOOT', bg: '#EFF6FF', fg: '#1D4ED8' };
+
+              return (
+                <View key={ev.id} style={styles.addedItem}>
+                  <View style={styles.addedGameIconWrap}>
+                    {evIsIp ? (
+                      <IndianPokerChipIcon size={20} variant="monochrome" color="#16874E" cutoutColor="#F8FAFC" />
+                    ) : evIsYz ? (
+                      <YahtzeeDiceIcon size={20} color="#0F766E" cutoutColor="#F8FAFC" />
+                    ) : evIsPk ? (
+                      <OneXBetPokerCardsIcon size={20} color="#D97706" cutoutColor="#F8FAFC" />
+                    ) : evIsFifa ? (
+                      <Text style={{ fontSize: 9.5, fontWeight: '900', color: '#0369A1' }}>FIFA</Text>
+                    ) : (
+                      <OneXBetFootballIcon size={18} color="#4A83C4" />
+                    )}
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: 2 }}>
+                      <View style={[styles.addedGameTag, { backgroundColor: gameTag.bg }]}>
+                        <Text style={[styles.addedGameTagText, { color: gameTag.fg }]}>{gameTag.label}</Text>
+                      </View>
+                      <Text style={[styles.addedLeague, { flex: 1 }]} numberOfLines={1}>
+                        {ev.league}{ev.roundCode ? ` • № ${ev.roundCode}` : ''}
+                      </Text>
+                    </View>
+                    <Text style={styles.addedMatchTeams} numberOfLines={1}>
+                      {idx + 1}. {ev.homeTeam.name} vs {ev.awayTeam.name}
+                    </Text>
+                    <Text style={styles.addedLabel} numberOfLines={2}>{ev.prediction}</Text>
+                  </View>
+                  <Text style={styles.addedOdd}>{formatCleanOdds(ev.odd)}</Text>
+                  <TouchableOpacity style={{ padding: 6 }} onPress={() => handleRemoveEvent(ev.id)}>
+                    <Ionicons name="trash-outline" size={18} color={Colors.danger} />
+                  </TouchableOpacity>
                 </View>
-                <Text style={styles.addedOdd}>{formatCleanOdds(ev.odd)}</Text>
-                <TouchableOpacity style={{ padding: 6 }} onPress={() => handleRemoveEvent(ev.id)}>
-                  <Ionicons name="trash-outline" size={18} color={Colors.danger} />
-                </TouchableOpacity>
-              </View>
-            ))
+              );
+            })
           )}
         </View>
 
         {/* Section 4 : MISE ET RÉSUMÉ */}
         <View style={styles.card}>
-          <Text style={styles.cardSectionTitle}>MISE ET RÉSUMÉ DU TICKET</Text>
+          <Text style={styles.cardSectionTitle}>MISE ET VALIDATION DU TICKET</Text>
           <Text style={styles.fieldLabel}>Mise virtuelle (₣)</Text>
           <TextInput
             style={[styles.input, { fontWeight: '700', fontSize: 16 }]}
@@ -2411,6 +3097,27 @@ export default function StudioCreationScreen({ navigation }: any) {
             onChangeText={setStake}
             keyboardType="numeric"
           />
+
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.stakePresetRow}
+          >
+            {QUICK_STAKE_PRESETS.map((preset) => {
+              const active = stake === preset;
+              return (
+                <TouchableOpacity
+                  key={preset}
+                  style={[styles.stakePresetChip, active && styles.stakePresetChipActive]}
+                  onPress={() => setStake(preset)}
+                >
+                  <Text style={[styles.stakePresetText, active && styles.stakePresetTextActive]}>
+                    {Number(preset).toLocaleString('fr-FR')} ₣
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
 
           {/* Checkbox Cashout */}
           <TouchableOpacity
@@ -2446,8 +3153,10 @@ export default function StudioCreationScreen({ navigation }: any) {
           {/* Encart Statistiques */}
           <View style={styles.statBox}>
             <View style={styles.statLine}>
-              <Text style={styles.statLabel}>Événements :</Text>
-              <Text style={styles.statVal}>{addedEvents.length}</Text>
+              <Text style={styles.statLabel}>Type / Événements :</Text>
+              <Text style={styles.statVal}>
+                {addedEvents.length > 1 ? `Combiné (${addedEvents.length})` : addedEvents.length === 1 ? 'Simple (1)' : '0'}
+              </Text>
             </View>
             <View style={styles.statLine}>
               <Text style={styles.statLabel}>Cote totale :</Text>
@@ -2465,9 +3174,15 @@ export default function StudioCreationScreen({ navigation }: any) {
             Mise du coupon : {placedDate} ({placedTime}) • Début match : {matchDate} ({matchTime})
           </Text>
 
-          <TouchableOpacity style={styles.saveBtn} onPress={handleSaveCoupon}>
-            <Text style={styles.saveBtnText}>Sauvegarder le coupon</Text>
-          </TouchableOpacity>
+          <View style={styles.dualActionRow}>
+            <TouchableOpacity style={styles.sendToCouponBtn} onPress={handleSendToCoupon}>
+              <Ionicons name="ticket-outline" size={17} color={Colors.primary} />
+              <Text style={styles.sendToCouponBtnText}>Vers Coupon</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={[styles.saveBtn, { flex: 1.35 }]} onPress={handleSaveCoupon}>
+              <Text style={styles.saveBtnText}>Sauvegarder le coupon</Text>
+            </TouchableOpacity>
+          </View>
         </View>
       </ScrollView>
 
@@ -2475,7 +3190,9 @@ export default function StudioCreationScreen({ navigation }: any) {
       <SportsPickerModal
         visible={pickerModalVisible}
         mode={pickerMode}
-        filterCompetitionId={pickerMode === 'team' ? selectedLeagueId : undefined}
+        filterCompetitionId={
+          pickerMode === 'team' && !teamPickerAllowAllLeagues ? selectedLeagueId : undefined
+        }
         selectedId={
           pickerMode === 'competition'
             ? selectedLeagueId || selectedLeague
@@ -2515,7 +3232,8 @@ export default function StudioCreationScreen({ navigation }: any) {
             setAwayTeamLogo(teamLogo);
           }
 
-          if (comp) {
+          // Ne JAMAIS écraser un championnat déjà choisi lorsqu'on sélectionne une équipe d'un autre championnat
+          if (comp && !selectedLeague) {
             setSelectedLeague(comp.name);
             const compLogo =
               (comp as any).badge ||
@@ -2529,7 +3247,10 @@ export default function StudioCreationScreen({ navigation }: any) {
             if ((comp as any).country) setSelectedLeagueCountry((comp as any).country);
           }
         }}
-        onClose={() => setPickerModalVisible(false)}
+        onClose={() => {
+          setPickerModalVisible(false);
+          setTeamPickerAllowAllLeagues(false);
+        }}
       />
 
       {/* Modale des matchs en direct API-Football */}
@@ -3632,5 +4353,318 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontWeight: '800',
     fontSize: 13.5,
+  },
+  modernHeroBanner: {
+    backgroundColor: '#0F2744',
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: '#1E3A5F',
+  },
+  modernHeroTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginBottom: 12,
+  },
+  modernHeroIconWrap: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: '#2563EB',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modernHeroTitle: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  modernHeroSub: {
+    color: '#93C5FD',
+    fontSize: 11.5,
+    marginTop: 2,
+    lineHeight: 15,
+  },
+  modernHeroCountPill: {
+    backgroundColor: '#16A34A',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    alignItems: 'center',
+    minWidth: 44,
+  },
+  modernHeroCountNum: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '900',
+    lineHeight: 16,
+  },
+  modernHeroCountLbl: {
+    color: '#DCFCE7',
+    fontSize: 9.5,
+    fontWeight: '700',
+  },
+  gameModeRow: {
+    gap: 8,
+    paddingVertical: 2,
+  },
+  gameModePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  gameModePillActive: {
+    backgroundColor: '#2563EB',
+  },
+  gameModePillActiveGreen: {
+    backgroundColor: '#16874E',
+  },
+  gameModePillActiveTeal: {
+    backgroundColor: '#0F766E',
+  },
+  gameModePillActiveAmber: {
+    backgroundColor: '#D97706',
+  },
+  gameModeText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#1E293B',
+  },
+  gameModeTextActive: {
+    color: '#FFFFFF',
+  },
+  collapsibleHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  collapsibleSummary: {
+    fontSize: 11.5,
+    color: '#64748B',
+    fontWeight: '600',
+  },
+  collapsibleToggleChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#EFF6FF',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  collapsibleToggleText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: Colors.primary,
+  },
+  leagueLockedPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: '#E0F2FE',
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  leagueLockedPillText: {
+    fontSize: 9.5,
+    fontWeight: '800',
+    color: '#0369A1',
+  },
+  crossLeagueBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#E0F2FE',
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+  },
+  crossLeagueBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#0369A1',
+  },
+  quickRoundBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F1F5F9',
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+  },
+  quickRoundLabel: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#475569',
+    marginRight: 4,
+  },
+  quickRoundInput: {
+    width: 48,
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#0F172A',
+    padding: 0,
+    textAlign: 'center',
+  },
+  quickGroupTabsRow: {
+    flexDirection: 'row',
+    gap: 6,
+    marginBottom: 10,
+  },
+  quickGroupTab: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 8,
+    borderRadius: 8,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  quickGroupTabActiveGreen: {
+    backgroundColor: '#16874E',
+    borderColor: '#16874E',
+  },
+  quickGroupTabActiveTeal: {
+    backgroundColor: '#0F766E',
+    borderColor: '#0F766E',
+  },
+  quickGroupTabText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#334155',
+  },
+  quickOptionsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 12,
+  },
+  quickOptChip: {
+    width: '48.5%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#F8FAFC',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    gap: 6,
+  },
+  quickOptChipActiveGreen: {
+    backgroundColor: '#16874E',
+    borderColor: '#16874E',
+  },
+  quickOptChipActiveTeal: {
+    backgroundColor: '#0F766E',
+    borderColor: '#0F766E',
+  },
+  quickOptChipActiveAmber: {
+    backgroundColor: '#D97706',
+    borderColor: '#D97706',
+  },
+  quickOptLbl: {
+    flex: 1,
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#1E293B',
+  },
+  quickOptOdd: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  clearBasketBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    backgroundColor: '#FEF2F2',
+  },
+  clearBasketText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#EF4444',
+  },
+  addedGameIconWrap: {
+    width: 30,
+    height: 30,
+    borderRadius: 9,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 8,
+  },
+  addedGameTag: {
+    borderRadius: 4,
+    paddingHorizontal: 5,
+    paddingVertical: 1.5,
+  },
+  addedGameTagText: {
+    fontSize: 9,
+    fontWeight: '800',
+    letterSpacing: 0.3,
+  },
+  stakePresetRow: {
+    gap: 6,
+    paddingVertical: 8,
+  },
+  stakePresetChip: {
+    backgroundColor: '#F1F5F9',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  stakePresetChipActive: {
+    backgroundColor: Colors.primary,
+    borderColor: Colors.primary,
+  },
+  stakePresetText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#334155',
+  },
+  stakePresetTextActive: {
+    color: '#FFFFFF',
+  },
+  dualActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  sendToCouponBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1.2,
+    borderColor: Colors.primary,
+    borderRadius: 10,
+    paddingVertical: 12,
+  },
+  sendToCouponBtnText: {
+    color: Colors.primary,
+    fontSize: 13,
+    fontWeight: '800',
   },
 });

@@ -24,6 +24,38 @@ export interface MKRoundResult {
   finalWinner: string;
 }
 
+export interface YahtzeeRoundResult {
+  player1Dice: number[];
+  player2Dice: number[];
+  player1Combo: string;
+  player2Combo: string;
+  winner: 1 | 2 | 0; // 1 = Player 1, 2 = Player 2, 0 = Match nul
+  winningCombo: string;
+  winnerLine: string; // Ex: "Le joueur 1 gagne ;"
+  winningComboLine: string; // Ex: "Combinaison gagnante : Deux paires"
+  diceLine: string; // Ex: "1,5,1,4,5 - 4,3,6,4,2"
+  score1: number;
+  score2: number;
+}
+
+export interface IndianPokerCard {
+  rank: '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '10' | 'J' | 'Q' | 'K' | 'A';
+  suit: 'S' | 'H' | 'D' | 'C'; // Spades, Hearts, Diamonds, Clubs
+}
+
+export interface IndianPokerRoundResult {
+  player1Cards: IndianPokerCard[];
+  player2Cards: IndianPokerCard[];
+  player1Combo: string; // Ex: "Carte haute", "Une Paire", "Couleur", "Quinte", "Brelan", "Quinte flush"
+  player2Combo: string;
+  winner: 1 | 2; // IndianPoker 1X2 has V1 / V2
+  winningCombo: string;
+  winnerLine: string; // Ex: "Le joueur 1 gagne ;"
+  winningComboLine: string; // Ex: "Combinaison gagnante : Carte haute"
+  score1: number;
+  score2: number;
+}
+
 export interface MatchEvent {
   id: string;
   sport: string;
@@ -46,9 +78,14 @@ export interface MatchEvent {
   badge?: string;
   isLive?: boolean;
   isFifa?: boolean;
-  gameCategory?: 'sports' | 'poker' | 'mortalkombat' | 'apple' | 'crash' | 'esports';
+  isPoker?: boolean;
+  isYahtzee?: boolean;
+  isIndianPoker?: boolean;
+  gameCategory?: 'sports' | 'poker' | 'yahtzee' | 'indianpoker' | 'mortalkombat' | 'apple' | 'crash' | 'esports';
   pokerResult?: PokerRoundResult;
   mkResult?: MKRoundResult;
+  yahtzeeResult?: YahtzeeRoundResult;
+  indianPokerResult?: IndianPokerRoundResult;
   betId?: string;
   sportCategory?: string;
   tournamentName?: string;
@@ -85,11 +122,13 @@ export interface BetSlip {
   badge?: string;
   sport?: string;
   isLive?: boolean;
-  gameCategory?: 'sports' | 'poker' | 'mortalkombat' | 'apple' | 'crash' | 'esports';
+  gameCategory?: 'sports' | 'poker' | 'yahtzee' | 'indianpoker' | 'mortalkombat' | 'apple' | 'crash' | 'esports';
   drawNumber?: string;
   roundCode?: string;
   pokerResult?: PokerRoundResult;
   mkResult?: MKRoundResult;
+  yahtzeeResult?: YahtzeeRoundResult;
+  indianPokerResult?: IndianPokerRoundResult;
   isUserCreated?: boolean;
 }
 

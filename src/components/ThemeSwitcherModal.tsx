@@ -23,6 +23,7 @@ import {
   getHeaderBgColor,
   getStatusBarStyleForTheme,
 } from '../theme/themes';
+import { useTranslation } from '../store/languageStore';
 
 export interface ThemeSwitcherModalProps {
   visible: boolean;
@@ -47,6 +48,7 @@ export const ThemeSwitcherModal: React.FC<ThemeSwitcherModalProps> = ({
     deviceInterface,
     setDeviceInterface,
   } = useThemeStore();
+  const { t } = useTranslation();
 
   const brandPrimaryColor =
     currentTheme?.primary ||
@@ -144,11 +146,11 @@ export const ThemeSwitcherModal: React.FC<ThemeSwitcherModalProps> = ({
             onPress={onClose}
             style={styles.backButton}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-            accessibilityLabel="Retour"
+            accessibilityLabel={t('common.back')}
           >
             <BackArrowIcon size={24} color={textPrimary} />
           </TouchableOpacity>
-          <Text style={[styles.headerTitle, { color: textPrimary }]}>Apparence</Text>
+          <Text style={[styles.headerTitle, { color: textPrimary }]}>{t('menu.appearance')}</Text>
           <View style={{ width: 40 }} />
         </View>
 
@@ -331,7 +333,9 @@ export const ThemeSwitcherModal: React.FC<ThemeSwitcherModalProps> = ({
           {/* ===================================================================== */}
           {/* 3. MARQUE                                                             */}
           {/* ===================================================================== */}
-          <Text style={[styles.sectionTitle, { color: sectionTitleColor }]}>MARQUE</Text>
+          <Text style={[styles.sectionTitle, { color: sectionTitleColor }]}>
+            {t('menu.brand').toUpperCase()}
+          </Text>
 
           {[
             { id: '1xbet', label: '1xbet', color: '#2B78C9' },
@@ -373,12 +377,14 @@ export const ThemeSwitcherModal: React.FC<ThemeSwitcherModalProps> = ({
           {/* ===================================================================== */}
           {/* 4. MODE                                                               */}
           {/* ===================================================================== */}
-          <Text style={[styles.sectionTitle, { color: sectionTitleColor }]}>MODE</Text>
+          <Text style={[styles.sectionTitle, { color: sectionTitleColor }]}>
+            {t('menu.themeMode').toUpperCase()}
+          </Text>
 
           {([
-            { id: 'clair', label: 'Clair' },
-            { id: 'sombre', label: 'Sombre' },
-            { id: 'noir', label: 'Noir' },
+            { id: 'clair', label: t('menu.modeLight') },
+            { id: 'sombre', label: t('menu.modeDark') },
+            { id: 'noir', label: t('menu.modeBlack') },
           ] as const).map((item) => {
             const isSelected = modeChoice === item.id;
             const modeTheme = getAppTheme(brandChoice, item.id);

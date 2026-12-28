@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -27,9 +27,15 @@ import {
   createAppRefreshControl,
   useAppRefresh,
 } from '../components/common/AppRefreshControl';
+import { useTranslation } from '../store/languageStore';
+import { BalanceEditorModal } from '../components/modals/BalanceEditorModal';
+import { YahtzeeDiceIcon } from '../components/yahtzee/YahtzeeIcons';
+import { IndianPokerChipIcon } from '../components/indianpoker/IndianPokerIcons';
 
 export default function PopularScreen({ navigation }: any) {
-  const { balance } = useBetStore();
+  const { balance, deposit, withdraw, setBalance } = useBetStore();
+  const [balanceModalVisible, setBalanceModalVisible] = useState(false);
+  const { t, locale } = useTranslation();
   const {
     currentUser,
     accounts,
@@ -38,7 +44,7 @@ export default function PopularScreen({ navigation }: any) {
     exitUserSimulation,
   } = useAuthStore();
   const { currentTheme } = useThemeStore();
-  const { contentContainerStyle, font, moderateScale, insets } = useResponsive();
+  const { contentContainerStyle, font, moderateScale, insets, bottomTabBarHeight } = useResponsive();
   const { refreshing, onRefresh } = useAppRefresh();
 
   const handlePressStudio = (route: string) => {
@@ -86,6 +92,26 @@ export default function PopularScreen({ navigation }: any) {
       iconName: 'television-play',
       iconType: 'material' as const,
       route: 'StudioTV',
+    },
+    {
+      id: 'studio-yahtzee',
+      title: "Yahtzee. Poker d'as",
+      subtitle: 'Duels de 5 dés Player 1 vs Player 2 : 1X2, combinaisons et cotes officielles.',
+      badge: 'EN DIRECT',
+      badgeColor: '#16874E',
+      iconName: 'dice-multiple',
+      iconType: 'yahtzee' as const,
+      route: 'StudioYahtzee',
+    },
+    {
+      id: 'studio-indianpoker',
+      title: 'Cyber Poker. IndianPoker',
+      subtitle: 'Duels 3 cartes Joueur 1 vs Joueur 2 : 1X2, combinaisons & cotes officielles.',
+      badge: 'NOUVEAU',
+      badgeColor: '#F7413A',
+      iconName: 'poker-chip',
+      iconType: 'indianpoker' as const,
+      route: 'StudioIndianPoker',
     },
     {
       id: 'studio-mk',
@@ -165,33 +191,38 @@ export default function PopularScreen({ navigation }: any) {
       >
         <View style={[{ width: '100%', flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }, contentContainerStyle]}>
           <TouchableOpacity
-            style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}
-            onPress={onRefresh}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, marginRight: 8 }}
+            onPress={() => setBalanceModalVisible(true)}
             activeOpacity={0.8}
-            accessibilityLabel="Actualiser"
+            accessibilityLabel="Modifier le solde"
           >
             <BrandLogo size={18} variant="header" />
-            <View>
+            <View style={{ flexShrink: 1 }}>
               <Text style={[styles.headerLabel, { color: currentTheme.textSecondary, fontSize: font(11) }]}>
                 STUDIO PRO
               </Text>
-              <Text style={[styles.headerBalance, { color: currentTheme.textPrimary, fontSize: font(16) }]} numberOfLines={1} adjustsFontSizeToFit>
-                {balance.toLocaleString('fr-FR', { minimumFractionDigits: 2 })} ₣
-              </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                <Text style={[styles.headerBalance, { color: currentTheme.textPrimary, fontSize: font(16) }]} numberOfLines={1} adjustsFontSizeToFit>
+                  {balance.toLocaleString(locale, { minimumFractionDigits: 2 })} ₣
+                </Text>
+                <Ionicons name="create-outline" size={14} color={currentTheme.primary} />
+              </View>
             </View>
           </TouchableOpacity>
           <TouchableOpacity
             style={[styles.depositSmallBtn, { backgroundColor: currentTheme.depositButton.bg }]}
-            onPress={() => navigation.navigate('Menu')}
+            onPress={() => setBalanceModalVisible(true)}
           >
             <Ionicons name="wallet-outline" size={moderateScale(16)} color={currentTheme.depositButton.text} style={{ marginRight: 4 }} />
-            <Text style={[styles.depositSmallBtnText, { color: currentTheme.depositButton.text, fontSize: font(12) }]}>Gérer</Text>
+            <Text style={[styles.depositSmallBtnText, { color: currentTheme.depositButton.text, fontSize: font(12) }]}>
+              Solde ±
+            </Text>
           </TouchableOpacity>
         </View>
       </View>
 
       <ScrollView
-        contentContainerStyle={[styles.scrollContent, contentContainerStyle, { paddingBottom: 100 + (insets.bottom > 0 ? insets.bottom : (Platform.OS === 'android' ? 12 : 0)) }]}
+        contentContainerStyle={[styles.scrollContent, contentContainerStyle, { paddingBottom: bottomTabBarHeight + 36 }]}
         showsVerticalScrollIndicator={false}
         refreshControl={createAppRefreshControl({
           refreshing,
@@ -268,11 +299,26 @@ export default function PopularScreen({ navigation }: any) {
               onPress={() => handlePressStudio(st.route)}
             >
               <View style={[styles.cardLeftIcon, !isAllowed && { opacity: 0.6 }]}>
-                <MaterialCommunityIcons
-                  name={st.iconName as any}
-                  size={24}
-                  color={isAllowed ? currentTheme.primary : '#64748B'}
-                />
+                {st.iconType === 'yahtzee' ? (
+                  <YahtzeeDiceIcon
+                    size={24}
+                    color={isAllowed ? '#16874E' : '#64748B'}
+                    cutoutColor={currentTheme.isDark ? '#1E293B' : '#F1F5F9'}
+                  />
+                ) : st.iconType === 'indianpoker' ? (
+                  <IndianPokerChipIcon
+                    size={25}
+                    variant={isAllowed ? 'gold-star' : 'monochrome'}
+                    color={isAllowed ? '#16874E' : '#64748B'}
+                    cutoutColor={currentTheme.isDark ? '#1E293B' : '#F1F5F9'}
+                  />
+                ) : (
+                  <MaterialCommunityIcons
+                    name={st.iconName as any}
+                    size={24}
+                    color={isAllowed ? currentTheme.primary : '#64748B'}
+                  />
+                )}
               </View>
               <View style={styles.cardInfo}>
                 <View style={styles.cardTitleRow}>
@@ -319,6 +365,16 @@ export default function PopularScreen({ navigation }: any) {
           <Ionicons name="arrow-forward" size={16} color={currentTheme.primary} />
         </TouchableOpacity>
       </ScrollView>
+
+      <BalanceEditorModal
+        visible={balanceModalVisible}
+        currentBalance={balance}
+        initialMode="add"
+        onClose={() => setBalanceModalVisible(false)}
+        onAdd={(val) => deposit(val)}
+        onSubtract={(val) => withdraw(val)}
+        onSetBalance={(val) => setBalance(val)}
+      />
     </View>
   );
 }

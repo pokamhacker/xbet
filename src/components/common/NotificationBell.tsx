@@ -8,23 +8,25 @@ export interface BellVectorIconProps {
 }
 
 /**
- * Icône cloche officielle de l'application (dôme semi-circulaire lisse sans anneau supérieur,
- * base évasée droite et battant plein détaché en demi-lune).
+ * Icône cloche officielle unifiée de l'application :
+ * - Trait épais et fluide arrondi (sans anneau supérieur)
+ * - Corps galbé aux coins inférieurs bien arrondis et base légèrement bombée
+ * - Battant plein en demi-lune centré et détaché sous la base
  */
 export const BellVectorIcon: React.FC<BellVectorIconProps> = ({
   size = 20,
-  color = '#3982C6',
+  color = '#587A9B',
 }) => (
   <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
     <Path
-      d="M6.4 9.9A5.6 5.6 0 0 1 17.6 9.9V13.1C17.6 14.6 18.6 15.7 19.6 16.5H4.4C5.4 15.7 6.4 14.6 6.4 13.1V9.9Z"
+      d="M12 3.6C8.55 3.6 6.95 6.05 6.75 9.2C6.6 11.45 5.6 13.15 4.55 14.5C3.85 15.42 4.38 16.65 5.55 16.85Q12 18.1 18.45 16.85C19.62 16.65 20.15 15.42 19.45 14.5C18.4 13.15 17.4 11.45 17.25 9.2C17.05 6.05 15.45 3.6 12 3.6Z"
       stroke={color}
-      strokeWidth={2.05}
+      strokeWidth={2.55}
       strokeLinecap="round"
       strokeLinejoin="round"
     />
     <Path
-      d="M9.5 18.7C9.7 20.3 10.7 21.2 12 21.2C13.3 21.2 14.3 20.3 14.5 18.7H9.5Z"
+      d="M9.15 19.75H14.85C14.2 21.35 13.25 22.1 12 22.1C10.75 22.1 9.8 21.35 9.15 19.75Z"
       fill={color}
     />
   </Svg>
@@ -39,7 +41,7 @@ interface NotificationBellProps {
 
 export const NotificationBell: React.FC<NotificationBellProps> = ({
   size = 20,
-  tintColor = '#475569',
+  tintColor = '#587A9B',
   activeTintColor,
   onPress,
 }) => {

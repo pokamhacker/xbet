@@ -129,6 +129,7 @@ export default function StudioFifaCombineScreen({ navigation }: any) {
     const initDate = getCurrentDateString();
     const initTime = getCurrentTimeString();
     const used = new Set<string>();
+    const usedPreds = new Set<string>();
     const initial: FifaCombineDraftEvent[] = [];
     for (let i = 0; i < 4; i++) {
       const preferredLeague = FIFA_LEAGUES_LIST[i % FIFA_LEAGUES_LIST.length];
@@ -143,6 +144,7 @@ export default function StudioFifaCombineScreen({ navigation }: any) {
           matchDate: initDate,
           matchTime: initTime,
           usedMatchupKeys: used,
+          usedPredictionKeys: usedPreds,
           preferredLeague,
         })
       );
@@ -184,6 +186,9 @@ export default function StudioFifaCombineScreen({ navigation }: any) {
         const used = new Set<string>(
           next.map((ev) => buildMatchupKey(ev.leagueId, ev.homeTeam.name, ev.awayTeam.name))
         );
+        const usedPreds = new Set<string>(
+          next.map((ev) => `${ev.exactHome}-${ev.exactAway}`)
+        );
         while (next.length < clamped) {
           next.push(
             generateRandomFifaDraftEvent({
@@ -196,6 +201,7 @@ export default function StudioFifaCombineScreen({ navigation }: any) {
               matchDate: startDate,
               matchTime: startTime,
               usedMatchupKeys: used,
+              usedPredictionKeys: usedPreds,
             })
           );
         }
@@ -223,6 +229,9 @@ export default function StudioFifaCombineScreen({ navigation }: any) {
         const used = new Set<string>(
           pinned.map((ev) => buildMatchupKey(ev.leagueId, ev.homeTeam.name, ev.awayTeam.name))
         );
+        const usedPreds = new Set<string>(
+          pinned.map((ev) => `${ev.exactHome}-${ev.exactAway}`)
+        );
         const tail: FifaCombineDraftEvent[] = [];
         for (let i = 2; i < totalEventsCount; i++) {
           tail.push(
@@ -236,6 +245,7 @@ export default function StudioFifaCombineScreen({ navigation }: any) {
               matchDate: startDate,
               matchTime: startTime,
               usedMatchupKeys: used,
+              usedPredictionKeys: usedPreds,
             })
           );
         }
@@ -276,6 +286,9 @@ export default function StudioFifaCombineScreen({ navigation }: any) {
       const used = new Set<string>(
         pinned.map((ev) => buildMatchupKey(ev.leagueId, ev.homeTeam.name, ev.awayTeam.name))
       );
+      const usedPreds = new Set<string>(
+        pinned.map((ev) => `${ev.exactHome}-${ev.exactAway}`)
+      );
       const tail: FifaCombineDraftEvent[] = [];
       for (let i = 2; i < totalEventsCount; i++) {
         tail.push(
@@ -289,6 +302,7 @@ export default function StudioFifaCombineScreen({ navigation }: any) {
             matchDate: startDate,
             matchTime: startTime,
             usedMatchupKeys: used,
+            usedPredictionKeys: usedPreds,
           })
         );
       }

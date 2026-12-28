@@ -126,12 +126,30 @@ async function syncSnapshot() {
     return;
   }
 
-  const byUsername = new Map();
-  for (const u of remote.users) {
+  const allowPrune = process.argv.includes('--prune');
+  const remotePlayers = remote.users.filter((u) => {
     const uname = String(u.username || '').trim().toLowerCase();
-    if (!uname || uname === 'bookmekerstudio' || uname === 'admin' || u.role === 'ADMIN') {
-      continue;
+    return uname && uname !== 'bookmekerstudio' && uname !== 'admin' && u.role !== 'ADMIN';
+  });
+
+  // Protection anti-wipe : ne jamais écraser un snapshot rempli si Render vient de redémarrer à vide ou partiellement
+  if (!allowPrune && prevByUsername.size > 0 && remotePlayers.length === 0) {
+    console.warn(
+      `[UsersSnapshot] Render a renvoyé 0 joueur (redémarrage SQLite probable). Snapshot locale (${prevByUsername.size} comptes) préservée intacte.`
+    );
+    return;
+  }
+
+  const byUsername = new Map();
+  // Si pas de --prune explicite, préserver d'abord tous les comptes déjà enregistrés puis fusionner Render par-dessus
+  if (!allowPrune) {
+    for (const [uname, prev] of prevByUsername.entries()) {
+      byUsername.set(uname, prev);
     }
+  }
+
+  for (const u of remotePlayers) {
+    const uname = String(u.username || '').trim().toLowerCase();
     const prev = prevByUsername.get(uname) || {};
     const candidatePwd =
       u.rawPassword ||
@@ -151,9 +169,9 @@ async function syncSnapshot() {
       balance: Number.isFinite(numericBalance) ? numericBalance : 0,
       is_blocked: u.isBlocked ? 1 : 0,
       blocked_reason: u.blockedReason || null,
-      bound_device_id: u.boundDeviceId || null,
-      last_device_id: u.lastDeviceId || null,
-      created_at: u.createdAt || prev.created_at || new Date().toISOString(),
+      bound_device_id: u.boundDeviceId ?? null,
+      last_device_id: u.lastDeviceId ?? u.boundDeviceId ?? null,
+      created_at: prev.created_at || u.createdAt || new Date().toISOString(),
     });
   }
 

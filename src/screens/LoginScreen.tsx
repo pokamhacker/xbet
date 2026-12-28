@@ -19,12 +19,16 @@ import { useResponsive } from '../utils/responsive';
 import { getTopSafeInset, useSystemTopBar } from '../utils/systemTopBar';
 import { Colors } from '../theme/theme';
 import { BrandLogo } from '../components/common/BrandLogo';
+import { useTranslation } from '../store/languageStore';
+import { LanguageSwitcherModal } from '../components/LanguageSwitcherModal';
 
 export default function LoginScreen() {
   const { login, localDeviceId, sessionAlertMessage, clearSessionAlert } = useAuthStore();
   const { currentTheme } = useThemeStore();
-  const { insets } = useResponsive();
-  const topInset = getTopSafeInset(insets.top);
+  const { t, languageMeta } = useTranslation();
+  const [langModalVisible, setLangModalVisible] = useState(false);
+  const { insets, topSafeInset, bottomSafeInset, isShortPhone } = useResponsive();
+  const topInset = topSafeInset;
   const loginBg = currentTheme?.isDark ? currentTheme?.background || '#0F172A' : '#0F172A';
   useSystemTopBar(loginBg, 'light-content');
 
@@ -39,7 +43,7 @@ export default function LoginScreen() {
     clearSessionAlert();
 
     if (!username.trim() || !password.trim()) {
-      setErrorMessage('Veuillez remplir tous les champs.');
+      setErrorMessage(t('login.fillAllFields'));
       return;
     }
 
@@ -47,10 +51,10 @@ export default function LoginScreen() {
     try {
       const res = await login(username, password);
       if (!res.success) {
-        setErrorMessage(res.error || 'Erreur lors de la connexion.');
+        setErrorMessage(res.error || t('login.loginError'));
       }
     } catch {
-      setErrorMessage('Une erreur inattendue est survenue.');
+      setErrorMessage(t('login.unexpectedError'));
     } finally {
       setIsLoading(false);
     }
@@ -64,7 +68,7 @@ export default function LoginScreen() {
   };
 
   return (
-    <View style={[styles.safeArea, { backgroundColor: loginBg, paddingTop: topInset }]}>
+    <View style={[styles.safeArea, { backgroundColor: loginBg, paddingTop: topInset, paddingBottom: bottomSafeInset }]}>
       <StatusBar
         animated
         barStyle="light-content"
@@ -74,20 +78,49 @@ export default function LoginScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.keyboardView}
       >
+        {/* Sélecteur de langue rapide en haut à droite */}
+        <View style={{ width: '100%', alignItems: 'flex-end', paddingHorizontal: 16, paddingTop: 8 }}>
+          <TouchableOpacity
+            onPress={() => setLangModalVisible(true)}
+            activeOpacity={0.8}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 6,
+              paddingHorizontal: 12,
+              paddingVertical: 7,
+              borderRadius: 20,
+              backgroundColor: 'rgba(255, 255, 255, 0.08)',
+              borderWidth: 1,
+              borderColor: 'rgba(255, 255, 255, 0.14)',
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={t('menu.language')}
+          >
+            <Ionicons name="globe-outline" size={16} color="#93C5FD" />
+            <Text style={{ color: '#F8FAFC', fontSize: 12.5, fontWeight: '700' }}>
+              {languageMeta.shortCode}
+            </Text>
+            <Ionicons name="chevron-down" size={13} color="#94A3B8" />
+          </TouchableOpacity>
+        </View>
+
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
           {/* Logo & Brand Section */}
-          <View style={styles.brandContainer}>
+          <View style={[styles.brandContainer, isShortPhone && { marginBottom: 16 }]}>
             <View style={{ marginBottom: 12, alignItems: 'center' }}>
               <BrandLogo size={36} variant="header" showTagline />
             </View>
             <Text style={[styles.brandTitle, { color: currentTheme?.isDark ? currentTheme?.textPrimary : '#FFFFFF' }]}>
               {((currentTheme?.displayName || '1xBet')).toUpperCase()} STUDIO
             </Text>
-            <Text style={[styles.brandSubtitle, { color: currentTheme?.textSecondary || '#94A3B8' }]}>PORTAIL D'AUTHENTIFICATION UNIQUE</Text>
+            <Text style={[styles.brandSubtitle, { color: currentTheme?.textSecondary || '#94A3B8' }]}>
+              {t('login.portalSubtitle')}
+            </Text>
           </View>
 
           {/* Session Invalidation Alert if kicked out */}
@@ -95,7 +128,7 @@ export default function LoginScreen() {
             <View style={styles.alertBanner}>
               <Ionicons name="alert-circle" size={20} color="#EF4444" />
               <View style={{ flex: 1 }}>
-                <Text style={styles.alertTitle}>Déconnexion de sécurité</Text>
+                <Text style={styles.alertTitle}>{t('login.securityDisconnect')}</Text>
                 <Text style={styles.alertText}>{sessionAlertMessage}</Text>
               </View>
             </View>
@@ -111,16 +144,16 @@ export default function LoginScreen() {
 
           {/* Card Form */}
           <View style={styles.card}>
-            <Text style={styles.cardHeader}>Connexion au compte</Text>
+            <Text style={styles.cardHeader}>{t('login.cardHeader')}</Text>
 
             {/* Username Input */}
             <View style={styles.inputGroup}>
-              <Text style={styles.label}>Nom d'utilisateur</Text>
+              <Text style={styles.label}>{t('login.username')}</Text>
               <View style={styles.inputWrapper}>
                 <Ionicons name="person-outline" size={18} color="#94A3B8" style={styles.inputIcon} />
                 <TextInput
                   style={styles.input}
-                  placeholder="Ex: admin ou user"
+                  placeholder={t('login.usernamePlaceholder')}
                   placeholderTextColor="#64748B"
                   value={username}
                   onChangeText={(val) => {
@@ -135,7 +168,7 @@ export default function LoginScreen() {
 
             {/* Password Input */}
             <View style={styles.inputGroup}>
-              <Text style={styles.label}>Mot de passe</Text>
+              <Text style={styles.label}>{t('login.password')}</Text>
               <View style={styles.inputWrapper}>
                 <Ionicons name="lock-closed-outline" size={18} color="#94A3B8" style={styles.inputIcon} />
                 <TextInput
@@ -181,7 +214,9 @@ export default function LoginScreen() {
                 <ActivityIndicator color={currentTheme?.colors?.primaryText || '#FFFFFF'} />
               ) : (
                 <>
-                  <Text style={[styles.loginBtnText, { color: currentTheme?.colors?.primaryText || '#FFFFFF' }]}>SE CONNECTER</Text>
+                  <Text style={[styles.loginBtnText, { color: currentTheme?.colors?.primaryText || '#FFFFFF' }]}>
+                    {t('login.submit').toUpperCase()}
+                  </Text>
                   <Ionicons name="arrow-forward" size={18} color={currentTheme?.colors?.primaryText || '#FFFFFF'} />
                 </>
               )}
@@ -202,6 +237,11 @@ export default function LoginScreen() {
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <LanguageSwitcherModal
+        visible={langModalVisible}
+        onClose={() => setLangModalVisible(false)}
+      />
     </View>
   );
 }

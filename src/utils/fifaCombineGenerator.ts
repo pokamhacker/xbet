@@ -152,65 +152,145 @@ export function applyFifaPeriodSuffix(period: FifaPeriodKey, baseLabel: string):
   return clean;
 }
 
-const FIFA_EXACT_SCORE_ODDS_REGULAR: Record<string, number> = {
-  '7-6': 14.0,
-  '8-6': 13.5,
-  '6-5': 15.0,
-  '7-5': 14.5,
-  '5-4': 16.5,
-  '6-4': 16.0,
-  '8-7': 15.0,
-  '7-7': 16.5,
-  '6-6': 17.5,
-  '5-5': 19.0,
-  '8-8': 21.0,
-  '9-6': 16.0,
-  '9-7': 17.0,
-  '6-7': 19.0,
-  '6-8': 23.0,
-  '5-6': 18.5,
-  '4-5': 20.0,
-  '7-8': 22.0,
-  '4-3': 18.0,
-  '4-2': 19.5,
-  '3-2': 21.0,
-  '5-3': 17.0,
-  '5-2': 20.5,
-  '3-3': 24.0,
-  '4-4': 21.0,
-  '2-1': 26.0,
-  '3-1': 24.0,
-  '2-2': 27.0,
-  '1-2': 28.0,
-  '2-3': 25.0,
-  '3-4': 22.0,
-  '1-0': 41.0,
-  '2-0': 34.0,
-  '0-0': 58.0,
-  '1-1': 36.0,
+/**
+ * Cotes officielles Score Exact FIFA (Temps réglementaire — 38 issues exactes de cote.mp4).
+ * Colonnes officielles : Domicile (25) | Nul (4) | Extérieur (9) = 38 options.
+ */
+export const FIFA_EXACT_SCORE_COLUMNS_REGULAR: {
+  home: Array<{ score: [number, number]; odd: number }>;
+  draw: Array<{ score: [number, number]; odd: number }>;
+  away: Array<{ score: [number, number]; odd: number }>;
+} = {
+  home: [
+    { score: [6, 4], odd: 57 },
+    { score: [6, 5], odd: 41 },
+    { score: [7, 4], odd: 45 },
+    { score: [7, 5], odd: 33 },
+    { score: [7, 6], odd: 29 },
+    { score: [8, 3], odd: 71 },
+    { score: [8, 4], odd: 42 },
+    { score: [8, 5], odd: 31 },
+    { score: [8, 6], odd: 29 },
+    { score: [8, 7], odd: 32 },
+    { score: [9, 3], odd: 73 },
+    { score: [9, 4], odd: 44 },
+    { score: [9, 5], odd: 34 },
+    { score: [9, 6], odd: 32 },
+    { score: [9, 7], odd: 36 },
+    { score: [9, 8], odd: 48 },
+    { score: [10, 4], odd: 53 },
+    { score: [10, 5], odd: 42 },
+    { score: [10, 6], odd: 41 },
+    { score: [10, 7], odd: 48 },
+    { score: [10, 8], odd: 65 },
+    { score: [11, 4], odd: 71 },
+    { score: [11, 5], odd: 59 },
+    { score: [11, 6], odd: 59 },
+    { score: [11, 7], odd: 71 },
+  ],
+  draw: [
+    { score: [5, 5], odd: 60 },
+    { score: [6, 6], odd: 35 },
+    { score: [7, 7], odd: 32 },
+    { score: [8, 8], odd: 41 },
+  ],
+  away: [
+    { score: [5, 6], odd: 51 },
+    { score: [5, 7], odd: 52 },
+    { score: [6, 7], odd: 37 },
+    { score: [5, 8], odd: 63 },
+    { score: [6, 8], odd: 45 },
+    { score: [7, 8], odd: 40 },
+    { score: [6, 9], odd: 64 },
+    { score: [7, 9], odd: 58 },
+    { score: [8, 9], odd: 61 },
+  ],
+};
+
+export const FIFA_EXACT_SCORE_ODDS_REGULAR: Record<string, number> = {
+  // 25 Victoires Domicile (cote.mp4 00:06 - 00:11)
+  '6-4': 57,
+  '6-5': 41,
+  '7-4': 45,
+  '7-5': 33,
+  '7-6': 29,
+  '8-3': 71,
+  '8-4': 42,
+  '8-5': 31,
+  '8-6': 29,
+  '8-7': 32,
+  '9-3': 73,
+  '9-4': 44,
+  '9-5': 34,
+  '9-6': 32,
+  '9-7': 36,
+  '9-8': 48,
+  '10-4': 53,
+  '10-5': 42,
+  '10-6': 41,
+  '10-7': 48,
+  '10-8': 65,
+  '11-4': 71,
+  '11-5': 59,
+  '11-6': 59,
+  '11-7': 71,
+  // 4 Matchs nuls (cote.mp4 00:06 - 00:07)
+  '5-5': 60,
+  '6-6': 35,
+  '7-7': 32,
+  '8-8': 41,
+  // 9 Victoires Extérieur (cote.mp4 00:06 - 00:08)
+  '5-6': 51,
+  '5-7': 52,
+  '6-7': 37,
+  '5-8': 63,
+  '6-8': 45,
+  '7-8': 40,
+  '6-9': 64,
+  '7-9': 58,
+  '8-9': 61,
+  // Scores secondaires FIFA calibrés sur la même courbe
+  '5-4': 64,
+  '4-5': 72,
+  '5-3': 76,
+  '4-4': 78,
+  '4-3': 82,
+  '3-4': 85,
+  '4-2': 89,
+  '3-3': 91,
+  '3-2': 95,
+  '2-3': 98,
+  '2-2': 105,
+  '2-1': 115,
+  '1-2': 120,
+  '3-1': 110,
+  '1-1': 130,
+  '2-0': 140,
+  '1-0': 160,
+  '0-0': 195,
 };
 
 const FIFA_EXACT_SCORE_ODDS_HALF: Record<string, number> = {
-  '3-2': 8.5,
-  '3-3': 9.8,
-  '2-3': 11.5,
-  '4-2': 10.2,
-  '4-3': 11.0,
-  '3-4': 14.5,
-  '5-3': 16.0,
-  '4-4': 18.5,
-  '2-4': 19.0,
-  '2-2': 10.5,
-  '2-1': 9.2,
-  '3-1': 10.8,
-  '1-2': 12.0,
-  '1-1': 11.5,
-  '4-1': 14.0,
-  '5-2': 15.5,
-  '1-0': 14.5,
-  '2-0': 13.0,
-  '0-0': 19.0,
-  '0-1': 17.5,
+  '3-2': 12,
+  '3-3': 14,
+  '2-3': 16,
+  '4-2': 15,
+  '4-3': 14,
+  '3-4': 19,
+  '5-3': 21,
+  '4-4': 23,
+  '2-4': 24,
+  '2-2': 16,
+  '2-1': 15,
+  '3-1': 18,
+  '1-2': 20,
+  '1-1': 22,
+  '4-1': 24,
+  '5-2': 22,
+  '1-0': 29,
+  '2-0': 26,
+  '0-0': 41,
+  '0-1': 34,
 };
 
 export function estimateFifaExactScoreOdd(
@@ -224,43 +304,63 @@ export function estimateFifaExactScoreOdd(
     if (knownHalf) return formatCleanOdds(knownHalf);
     const total = h + a;
     const diff = Math.abs(h - a);
-    const center = 6;
+    const center = 7;
     const dist = Math.abs(total - center);
-    const est = 8.5 + dist * 3.1 + diff * 2.4;
-    return formatCleanOdds(Math.min(180, Math.round(est * 2) / 2));
+    const est = 14 + dist * 4.5 + diff * 3.2;
+    return formatCleanOdds(Math.min(180, Math.round(est)));
   }
 
   const known = FIFA_EXACT_SCORE_ODDS_REGULAR[key];
   if (known) return formatCleanOdds(known);
   const total = h + a;
   const diff = Math.abs(h - a);
-  const center = 12;
+  const center = 14;
   const dist = Math.abs(total - center);
-  const est = 13.0 + dist * 3.6 + diff * 2.8;
-  return formatCleanOdds(Math.min(250, Math.round(est * 2) / 2));
+  const awayPenalty = a > h ? 7 : 0;
+  const est = 29 + dist * 6.5 + Math.max(0, diff - 1) * 5.2 + awayPenalty;
+  return formatCleanOdds(Math.min(250, Math.round(est)));
 }
 
 export const FIFA_EXACT_SCORE_PRESETS_REGULAR: Array<[number, number]> = [
+  // Tous les 38 scores exacts officiels de cote.mp4 (triés du plus fréquent au plus extrême)
   [7, 6],
   [8, 6],
-  [7, 5],
-  [6, 5],
-  [6, 4],
-  [5, 4],
-  [5, 3],
+  [8, 5],
   [8, 7],
-  [9, 6],
   [7, 7],
+  [9, 6],
+  [7, 5],
+  [9, 5],
   [6, 6],
-  [5, 5],
-  [4, 4],
-  [4, 3],
-  [3, 2],
+  [9, 7],
   [6, 7],
-  [5, 6],
-  [4, 5],
-  [6, 8],
   [7, 8],
+  [6, 5],
+  [8, 8],
+  [10, 6],
+  [8, 4],
+  [10, 5],
+  [9, 4],
+  [7, 4],
+  [6, 8],
+  [9, 8],
+  [10, 7],
+  [5, 6],
+  [5, 7],
+  [10, 4],
+  [6, 4],
+  [7, 9],
+  [11, 5],
+  [11, 6],
+  [5, 5],
+  [8, 9],
+  [5, 8],
+  [6, 9],
+  [10, 8],
+  [8, 3],
+  [11, 4],
+  [11, 7],
+  [9, 3],
 ];
 
 export const FIFA_EXACT_SCORE_PRESETS_MEDIUM: Array<[number, number]> = [
@@ -340,17 +440,18 @@ export function getFifaOptionsForCategory(
             { key: 'ht_t2_o25', label: withP('Total 2. (2.5) Plus de'), odd: '1.68', category },
           ]
         : [
-            { key: 'tot_o115', label: withP('Total. (11.5) Plus de'), odd: '1.13', category },
-            { key: 'tot_u115', label: withP('Total. (11.5) Moins de'), odd: '5.07', category },
-            { key: 'tot_o125', label: withP('Total. (12.5) Plus de'), odd: '1.285', category },
-            { key: 'tot_u125', label: withP('Total. (12.5) Moins de'), odd: '3.51', category },
-            { key: 'tot_o135', label: withP('Total. (13.5) Plus de'), odd: '1.485', category },
-            { key: 'tot_u135', label: withP('Total. (13.5) Moins de'), odd: '2.56', category },
-            { key: 'tot_o145', label: withP('Total. (14.5) Plus de'), odd: '1.805', category },
-            { key: 'tot_u145', label: withP('Total. (14.5) Moins de'), odd: '2.005', category },
-            { key: 'tot_o155', label: withP('Total. (15.5) Plus de'), odd: '2.26', category },
-            { key: 'tot_u155', label: withP('Total. (15.5) Moins de'), odd: '1.64', category },
-            { key: 'tot_o165', label: withP('Total. (16.5) Plus de'), odd: '2.925', category },
+            { key: 'tot_o115', label: withP('Total. (11.5) Plus de'), odd: '1.145', category },
+            { key: 'tot_u115', label: withP('Total. (11.5) Moins de'), odd: '4.79', category },
+            { key: 'tot_o125', label: withP('Total. (12.5) Plus de'), odd: '1.33', category },
+            { key: 'tot_u125', label: withP('Total. (12.5) Moins de'), odd: '3.2', category },
+            { key: 'tot_o135', label: withP('Total. (13.5) Plus de'), odd: '1.615', category },
+            { key: 'tot_u135', label: withP('Total. (13.5) Moins de'), odd: '2.31', category },
+            { key: 'tot_o145', label: withP('Total. (14.5) Plus de'), odd: '2.045', category },
+            { key: 'tot_u145', label: withP('Total. (14.5) Moins de'), odd: '1.775', category },
+            { key: 'tot_o155', label: withP('Total. (15.5) Plus de'), odd: '2.72', category },
+            { key: 'tot_u155', label: withP('Total. (15.5) Moins de'), odd: '1.435', category },
+            { key: 'tot_o165', label: withP('Total. (16.5) Plus de'), odd: '3.83', category },
+            { key: 'tot_u165', label: withP('Total. (16.5) Moins de'), odd: '1.22', category },
             { key: 't1_o65', label: withP('Total 1. (6.5) Plus de'), odd: '1.296', category },
             { key: 't1_o75', label: withP('Total 1. (7.5) Plus de'), odd: '1.63', category },
             { key: 't1_o85', label: withP('Total 1. (8.5) Plus de'), odd: '2.18', category },
@@ -370,16 +471,16 @@ export function getFifaOptionsForCategory(
             { key: 'btts_oui', label: withP('Deux équipes vont marquer - Oui'), odd: '1.15', category },
           ]
         : [
-            { key: 'btts4_oui', label: withP('Chaque Equipe va marquer (4) Ou Plus - Oui'), odd: '1.14', category },
-            { key: 'btts5_oui', label: withP('Chaque Equipe va marquer (5) Ou Plus - Oui'), odd: '1.195', category },
-            { key: 'btts5_non', label: withP('Chaque Equipe va marquer (5) Ou Plus - Non'), odd: '3.74', category },
-            { key: 'btts6_oui', label: withP('Chaque Equipe va marquer (6) Ou Plus - Oui'), odd: '1.625', category },
-            { key: 'btts6_non', label: withP('Chaque Equipe va marquer (6) Ou Plus - Non'), odd: '2.21', category },
-            { key: 'btts7_oui', label: withP('Chaque Equipe va marquer (7) Ou Plus - Oui'), odd: '2.435', category },
-            { key: 'btts7_non', label: withP('Chaque Equipe va marquer (7) Ou Plus - Non'), odd: '1.504', category },
-            { key: 'btts8_oui', label: withP('Chaque Equipe va marquer (8) Ou Plus - Oui'), odd: '4.24', category },
-            { key: 'btts8_non', label: withP('Chaque Equipe va marquer (8) Ou Plus - Non'), odd: '1.175', category },
-            { key: 'btts_oui', label: withP('Deux équipes vont marquer - Oui'), odd: '1.18', category },
+            { key: 'btts4_oui', label: withP('Chaque Équipe va marquer (4) Ou Plus - Oui'), odd: '1.05', category },
+            { key: 'btts4_non', label: withP('Chaque Équipe va marquer (4) Ou Plus - Non'), odd: '6.54', category },
+            { key: 'btts5_oui', label: withP('Chaque Équipe va marquer (5) Ou Plus - Oui'), odd: '1.305', category },
+            { key: 'btts5_non', label: withP('Chaque Équipe va marquer (5) Ou Plus - Non'), odd: '3.13', category },
+            { key: 'btts6_oui', label: withP('Chaque Équipe va marquer (6) Ou Plus - Oui'), odd: '1.895', category },
+            { key: 'btts6_non', label: withP('Chaque Équipe va marquer (6) Ou Plus - Non'), odd: '1.896', category },
+            { key: 'btts7_oui', label: withP('Chaque Équipe va marquer (7) Ou Plus - Oui'), odd: '3.144', category },
+            { key: 'btts7_non', label: withP('Chaque Équipe va marquer (7) Ou Plus - Non'), odd: '1.325', category },
+            { key: 'btts8_oui', label: withP('Chaque Équipe va marquer (8) Ou Plus - Oui'), odd: '6.49', category },
+            { key: 'btts8_non', label: withP('Chaque Équipe va marquer (8) Ou Plus - Non'), odd: '1.075', category },
           ];
 
     case 'double_chance':
@@ -503,6 +604,7 @@ export function generateRandomFifaDraftEvent(params: {
   matchDate: string;
   matchTime: string;
   usedMatchupKeys: Set<string>;
+  usedPredictionKeys?: Set<string>;
   preferredLeague?: FifaLeague;
 }): FifaCombineDraftEvent {
   const {
@@ -515,6 +617,7 @@ export function generateRandomFifaDraftEvent(params: {
     matchDate,
     matchTime,
     usedMatchupKeys,
+    usedPredictionKeys,
     preferredLeague,
   } = params;
 
@@ -530,7 +633,33 @@ export function generateRandomFifaDraftEvent(params: {
 
   const chosenCategory = pickRandom(activeCategories);
   const optionsPool = getFifaOptionsForCategory(chosenCategory, period, exactScoreRange);
-  const chosen = pickRandom(optionsPool);
+  let candidatePool = optionsPool;
+  if (chosenCategory === 'exact_score') {
+    // Éviter les scores nuls répétitifs (6:6, 5:5, 7:7, 8:8, 4:4, 3:3) et les doublons dans un combiné
+    const nonDrawPool = optionsPool.filter(
+      (opt) =>
+        opt.scoreHome === undefined ||
+        opt.scoreAway === undefined ||
+        opt.scoreHome !== opt.scoreAway
+    );
+    const uniqueNonDraw = usedPredictionKeys
+      ? nonDrawPool.filter((opt) => !usedPredictionKeys.has(`${opt.scoreHome}-${opt.scoreAway}`))
+      : nonDrawPool;
+    if (uniqueNonDraw.length > 0) {
+      candidatePool = uniqueNonDraw;
+    } else if (nonDrawPool.length > 0) {
+      candidatePool = nonDrawPool;
+    }
+  }
+  const chosen = pickRandom(candidatePool);
+  if (
+    usedPredictionKeys &&
+    chosenCategory === 'exact_score' &&
+    chosen.scoreHome !== undefined &&
+    chosen.scoreAway !== undefined
+  ) {
+    usedPredictionKeys.add(`${chosen.scoreHome}-${chosen.scoreAway}`);
+  }
 
   return {
     id: `fifa-comb-${Date.now()}-${index}-${Math.floor(Math.random() * 100000)}`,

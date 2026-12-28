@@ -9,6 +9,9 @@ import {
   notifyPermissionsUpdated,
 } from '../sockets/socketManager';
 import { DEFAULT_ALLOWED_FEATURES, FeatureKey } from '../types/permissions';
+import { betDatabaseService } from '../services/betDatabaseService';
+import { getMongoStatus, isMongoConnected, MongoSharedCouponModel } from '../database/mongodb';
+import { getSqliteDb } from '../database/sqlite';
 
 /**
  * 1. Suspendre ou débloquer un utilisateur à distance
@@ -207,6 +210,7 @@ export async function createUser(req: Request, res: Response): Promise<void> {
       isBlocked = false,
       blockedReason = null,
       boundDeviceId = null,
+      createdAt,
     } = req.body;
 
     if (!username || !password) {
@@ -249,6 +253,7 @@ export async function createUser(req: Request, res: Response): Promise<void> {
       blockedReason: blockedReason || null,
       boundDeviceId: boundDeviceId || null,
       sessionToken: null,
+      createdAt,
     });
 
     res.status(201).json({
@@ -508,6 +513,142 @@ export async function revokeSession(req: Request, res: Response): Promise<void> 
     res.status(500).json({
       success: false,
       error: 'Erreur interne lors de la déconnexion de la session.',
+    });
+  }
+}
+
+/**
+ * 10. Restauration atomique en lot des utilisateurs manquants (anti-wipe non destructif)
+ * Route : POST /api/admin/restore-users
+ */
+export async function restoreUsers(req: Request, res: Response): Promise<void> {
+  try {
+    const list = Array.isArray(req.body?.users) ? req.body.users : [];
+    if (list.length === 0) {
+      res.status(400).json({
+        success: false,
+        error: 'Le tableau "users" est requis et ne doit pas être vide.',
+      });
+      return;
+    }
+
+    let restoredCount = 0;
+    let skippedCount = 0;
+
+    for (const raw of list) {
+      const uname = String(raw?.username || '').trim().toLowerCase();
+      if (!uname || uname === 'bookmekerstudio' || uname === 'admin' || raw?.role === 'ADMIN') {
+        skippedCount++;
+        continue;
+      }
+
+      const existing = await User.findOne({ username: uname });
+      if (existing) {
+        skippedCount++;
+        continue;
+      }
+
+      const rawPwd = String(raw.rawPassword || raw.raw_password || raw.password || 'Pass2026##?').trim();
+      const isBcrypt = rawPwd.startsWith('$2a$') || rawPwd.startsWith('$2b$') || rawPwd.startsWith('$2y$');
+      const passwordHash = isBcrypt ? rawPwd : await bcrypt.hash(rawPwd || 'Pass2026##?', 10);
+
+      let targetId = raw.id || raw._id ? String(raw.id || raw._id).trim() : undefined;
+      if (targetId) {
+        const existingById = await User.findById(targetId);
+        if (existingById) targetId = undefined;
+      }
+
+      let features: FeatureKey[] = [...DEFAULT_ALLOWED_FEATURES];
+      if (Array.isArray(raw.allowedFeatures)) {
+        features = raw.allowedFeatures;
+      } else if (typeof raw.allowed_features === 'string' && raw.allowed_features.trim()) {
+        try {
+          const parsed = JSON.parse(raw.allowed_features);
+          if (Array.isArray(parsed)) features = parsed;
+        } catch (_) {}
+      }
+
+      await User.create({
+        id: targetId,
+        username: uname,
+        passwordHash,
+        rawPassword: isBcrypt ? '' : rawPwd,
+        allowedFeatures: features,
+        role: 'USER',
+        balance: Number.isFinite(Number(raw.balance ?? raw.initialBalance))
+          ? Math.max(0, Number(raw.balance ?? raw.initialBalance))
+          : 0,
+        isBlocked: Boolean(raw.isBlocked ?? raw.is_blocked),
+        blockedReason: raw.blockedReason ?? raw.blocked_reason ?? null,
+        boundDeviceId: raw.boundDeviceId ?? raw.bound_device_id ?? null,
+        sessionToken: null,
+        createdAt: raw.createdAt || raw.created_at,
+      });
+      restoredCount++;
+    }
+
+    console.log(
+      `[AdminController] Restauration en lot terminée : ${restoredCount} créé(s), ${skippedCount} déjà existant(s).`
+    );
+
+    res.status(200).json({
+      success: true,
+      restoredCount,
+      skippedCount,
+      message: `${restoredCount} compte(s) restauré(s), ${skippedCount} préservé(s).`,
+    });
+  } catch (error) {
+    console.error('[AdminController] Erreur lors de la restauration en lot :', error);
+    res.status(500).json({
+      success: false,
+      error: 'Erreur interne lors de la restauration des comptes.',
+    });
+  }
+}
+
+/**
+ * 11. Exporter une sauvegarde JSON complète (utilisateurs + paris + coupons partagés)
+ * Route : GET /api/admin/backup
+ */
+export async function exportBackup(_req: Request, res: Response): Promise<void> {
+  try {
+    const users = await User.find().sort({ createdAt: -1 });
+    const bets = await betDatabaseService.getAllBets();
+
+    let sharedCoupons: any[] = [];
+    try {
+      if (isMongoConnected()) {
+        sharedCoupons = await MongoSharedCouponModel.find().sort({ createdAt: -1 }).lean();
+      } else {
+        const db = getSqliteDb();
+        sharedCoupons = db.prepare('SELECT * FROM shared_coupons ORDER BY created_at DESC').all() as any[];
+      }
+    } catch (_) {}
+
+    const mongo = getMongoStatus();
+
+    res.status(200).json({
+      success: true,
+      exportedAt: new Date().toISOString(),
+      database: {
+        engine: mongo.connected ? 'MongoDB Atlas' : 'SQLite',
+        persistent: mongo.connected,
+        mongodb: mongo,
+      },
+      counts: {
+        users: users.filter((u) => u.role === 'USER').length,
+        bets: bets.length,
+        sharedCoupons: sharedCoupons.length,
+      },
+      users: users.map((u) => u.toJSON()),
+      bets,
+      sharedCoupons,
+    });
+  } catch (error) {
+    console.error('[AdminController] Erreur export backup :', error);
+    res.status(500).json({
+      success: false,
+      error: 'Erreur interne lors de la génération de la sauvegarde.',
     });
   }
 }

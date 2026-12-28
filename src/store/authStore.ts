@@ -38,6 +38,7 @@ interface AuthState {
   isInitialized: boolean;
   sessionAlertMessage: string | null;
   lastServerBalance: number | null;
+  deletedUserKeys: string[];
 
   // Mode Test / Simulation Admin
   adminOriginalSession: UserAccount | null;
@@ -174,6 +175,7 @@ export const useAuthStore = create<AuthState>()(
       isInitialized: false,
       sessionAlertMessage: null,
       lastServerBalance: null,
+      deletedUserKeys: [],
       adminOriginalSession: null,
       isSimulatingUser: false,
 
@@ -434,51 +436,96 @@ export const useAuthStore = create<AuthState>()(
         const isAdminContext =
           currentUser?.role === 'ADMIN' || adminOriginalSession?.role === 'ADMIN';
 
-        // Protection anti-effacement Render Free :
-        // Si le serveur vient de redémarrer avec un disque SQLite réinitialisé (0 joueur distant)
-        // alors que l'Admin possède des joueurs enregistrés localement, ne pas les effacer et les réinjecter.
-        if (isAdminContext && remotePlayers.length === 0 && localPlayers.length > 0) {
+        const deletedKeySet = new Set(
+          (get().deletedUserKeys || []).map((k) => String(k).trim().toLowerCase())
+        );
+        const remoteNameSet = new Set(
+          remotePlayers.map((r) => r.username.trim().toLowerCase())
+        );
+        const missingLocalPlayers = localPlayers.filter(
+          (acc) =>
+            !remoteNameSet.has(acc.username.trim().toLowerCase()) &&
+            !deletedKeySet.has(acc.username.trim().toLowerCase()) &&
+            !deletedKeySet.has(String(acc.id).trim().toLowerCase())
+        );
+
+        // Protection anti-effacement Render Free (totale OU partielle, ex: 0/15 ou 8/15) :
+        // Si le serveur vient de redémarrer avec un disque SQLite réinitialisé ou une restauration partielle,
+        // préserver localement les comptes manquants non supprimés et les réinjecter en 1 requête atomique.
+        const looksLikeServerWipe =
+          isAdminContext &&
+          missingLocalPlayers.length > 0 &&
+          (remotePlayers.length === 0 || missingLocalPlayers.length >= 2);
+
+        if (looksLikeServerWipe) {
           const now = Date.now();
           if (!isAutoRestoringUsers && now - lastAutoRestoreAt > 15000) {
             isAutoRestoringUsers = true;
             lastAutoRestoreAt = now;
             void (async () => {
               try {
-                for (const acc of localPlayers) {
+                const payloadUsers = missingLocalPlayers.map((acc) => {
                   const pwd =
                     (acc.rawPassword && !isBcrypt(acc.rawPassword) ? acc.rawPassword : '') ||
                     (acc.passwordHash && !isBcrypt(acc.passwordHash) ? acc.passwordHash : '') ||
                     'Pass2026##?';
-                  const createRes = await executeAdminRequest<{ user?: { id?: string; isBlocked?: boolean } }>(
-                    get().getFreshAdminAuthHeaders,
-                    () => set({ authToken: null }),
-                    '/api/admin/create-user',
-                    'POST',
-                    {
-                      id: acc.id,
-                      username: acc.username,
-                      password: pwd,
-                      initialBalance: Number(acc.balance) || 0,
-                      role: 'USER',
-                      allowedFeatures: acc.allowedFeatures || DEFAULT_ALLOWED_FEATURES,
-                      isBlocked: !acc.isActive,
-                      blockedReason: acc.blockedReason || null,
-                      boundDeviceId: acc.boundDeviceId || null,
-                    }
-                  );
-                  if (createRes.ok && !acc.isActive && !createRes.data?.user?.isBlocked) {
-                    const targetId = createRes.data?.user?.id || acc.id;
-                    await executeAdminRequest(
+                  return {
+                    id: acc.id,
+                    username: acc.username,
+                    password: pwd,
+                    rawPassword: pwd,
+                    balance: Number(acc.balance) || 0,
+                    role: 'USER',
+                    allowedFeatures: acc.allowedFeatures || DEFAULT_ALLOWED_FEATURES,
+                    isBlocked: !acc.isActive,
+                    blockedReason: acc.blockedReason || null,
+                    boundDeviceId: acc.boundDeviceId || null,
+                    createdAt: acc.createdAt,
+                  };
+                });
+
+                const bulkRes = await executeAdminRequest(
+                  get().getFreshAdminAuthHeaders,
+                  () => set({ authToken: null }),
+                  '/api/admin/restore-users',
+                  'POST',
+                  { users: payloadUsers }
+                );
+
+                // Fallback compatible si un serveur Render ancien ne dispose pas encore de /restore-users
+                if (!bulkRes.ok && bulkRes.status === 404) {
+                  for (const u of payloadUsers) {
+                    const createRes = await executeAdminRequest<{ user?: { id?: string; isBlocked?: boolean } }>(
                       get().getFreshAdminAuthHeaders,
                       () => set({ authToken: null }),
-                      '/api/admin/block-user',
+                      '/api/admin/create-user',
                       'POST',
                       {
-                        userId: targetId,
-                        isBlocked: true,
-                        reason: acc.blockedReason || "Compte suspendu par l'administrateur",
+                        id: u.id,
+                        username: u.username,
+                        password: u.password,
+                        initialBalance: u.balance,
+                        role: 'USER',
+                        allowedFeatures: u.allowedFeatures,
+                        isBlocked: u.isBlocked,
+                        blockedReason: u.blockedReason,
+                        boundDeviceId: u.boundDeviceId,
                       }
                     );
+                    if (createRes.ok && u.isBlocked && !createRes.data?.user?.isBlocked) {
+                      const targetId = createRes.data?.user?.id || u.id;
+                      await executeAdminRequest(
+                        get().getFreshAdminAuthHeaders,
+                        () => set({ authToken: null }),
+                        '/api/admin/block-user',
+                        'POST',
+                        {
+                          userId: targetId,
+                          isBlocked: true,
+                          reason: u.blockedReason || "Compte suspendu par l'administrateur",
+                        }
+                      );
+                    }
                   }
                 }
               } finally {
@@ -486,11 +533,20 @@ export const useAuthStore = create<AuthState>()(
               }
             })();
           }
-          return;
+
+          if (remotePlayers.length === 0) {
+            return;
+          }
         }
 
         const byUsername = new Map<string, UserAccount>();
         byUsername.set(localAdmin.username.toLowerCase(), localAdmin);
+
+        if (looksLikeServerWipe) {
+          for (const missing of missingLocalPlayers) {
+            byUsername.set(missing.username.toLowerCase(), missing);
+          }
+        }
 
         for (const rem of remotePlayers) {
           byUsername.set(rem.username.toLowerCase(), rem);
@@ -1178,6 +1234,7 @@ export const useAuthStore = create<AuthState>()(
         };
 
         const currentList = get().accounts || [];
+        const prevDeleted = get().deletedUserKeys || [];
         set({
           accounts: [
             newUser,
@@ -1186,6 +1243,10 @@ export const useAuthStore = create<AuthState>()(
                 a.id !== newUser.id && a.username.toLowerCase() !== newUser.username.toLowerCase()
             ),
           ],
+          deletedUserKeys: prevDeleted.filter(
+            (k) =>
+              k !== newUser.username.toLowerCase() && k !== String(newUser.id).trim().toLowerCase()
+          ),
         });
 
         return { success: true };
@@ -1414,7 +1475,13 @@ export const useAuthStore = create<AuthState>()(
         } = get();
         const matchesTarget = (a: UserAccount) =>
           a.id === userId || a.username.toLowerCase() === userId.toLowerCase();
-        const backendUserId = prevAccounts.find(matchesTarget)?.id || userId;
+        const targetAcc = prevAccounts.find(matchesTarget);
+        const backendUserId = targetAcc?.id || userId;
+        const targetKeys = [
+          String(backendUserId).trim().toLowerCase(),
+          ...(targetAcc?.username ? [targetAcc.username.trim().toLowerCase()] : []),
+        ];
+        const prevDeletedKeys = get().deletedUserKeys || [];
 
         const isDeletingSimulated = Boolean(
           prevIsSimulating && prevCurrentUser && matchesTarget(prevCurrentUser)
@@ -1422,6 +1489,7 @@ export const useAuthStore = create<AuthState>()(
 
         set({
           accounts: prevAccounts.filter((a) => !matchesTarget(a)),
+          deletedUserKeys: Array.from(new Set([...prevDeletedKeys, ...targetKeys])),
           currentUser: isDeletingSimulated
             ? prevAdminOriginal
             : prevCurrentUser && matchesTarget(prevCurrentUser)
@@ -1442,6 +1510,7 @@ export const useAuthStore = create<AuthState>()(
         if (!response.ok) {
           set({
             accounts: prevAccounts,
+            deletedUserKeys: prevDeletedKeys,
             currentUser: prevCurrentUser,
             adminOriginalSession: prevAdminOriginal,
             isSimulatingUser: prevIsSimulating,
@@ -1516,6 +1585,7 @@ export const useAuthStore = create<AuthState>()(
         currentUser: state.currentUser,
         authToken: state.authToken,
         lastServerBalance: state.lastServerBalance,
+        deletedUserKeys: state.deletedUserKeys,
         adminOriginalSession: state.adminOriginalSession,
         isSimulatingUser: state.isSimulatingUser,
       }),

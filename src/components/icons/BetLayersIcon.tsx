@@ -25,17 +25,17 @@ export interface BetLayersIconProps {
 }
 
 // ============================================================================
-// TRACÉS VECTORIELS OFFICIELS CALIBRÉS SUR LA CAPTURE NATIVE (ic_events_layers)
-// Repères : viewBox 0 0 24 24 — Losange supérieur + 2 chevrons avec arrondi 1px
+// TRACÉS VECTORIELS OFFICIELS CALIBRÉS SUR LA CAPTURE NATIVE 1xBET (point bleu)
+// Repères : viewBox 0 0 24 24 — Losange isométrique 2:1 compact + 2 chevrons serrés
 // ============================================================================
 const OFFICIAL_LAYERS_TOP =
-  'M 10.50 2.81 L 3.15 6.78 Q 1.65 7.50 3.15 8.22 L 10.50 12.19 Q 12.00 13.00 13.50 12.19 L 20.85 8.22 Q 22.35 7.50 20.85 6.78 L 13.50 2.81 Q 12.00 2.00 10.50 2.81 Z';
+  'M 11.15 4.45 L 2.9 8.35 C 2.15 8.7 2.15 9.65 2.9 10.0 L 11.15 13.9 C 11.68 14.15 12.32 14.15 12.85 13.9 L 21.1 10.0 C 21.85 9.65 21.85 8.7 21.1 8.35 L 12.85 4.45 C 12.32 4.2 11.68 4.2 11.15 4.45 Z';
 
 const OFFICIAL_LAYERS_MID =
-  'M 3.12 11.84 L 10.75 15.89 Q 12.00 16.55 13.25 15.89 L 20.88 11.84';
+  'M 3.0 13.55 L 11.2 17.45 C 11.7 17.68 12.3 17.68 12.8 17.45 L 21.0 13.55';
 
 const OFFICIAL_LAYERS_BOT =
-  'M 3.12 16.74 L 10.75 20.79 Q 12.00 21.45 13.25 20.79 L 20.88 16.74';
+  'M 3.0 17.35 L 11.2 21.25 C 11.7 21.48 12.3 21.48 12.8 21.25 L 21.0 17.35';
 
 /**
  * Composant représentant les 3 calques / disques empilés (ic_events_layers)
@@ -136,21 +136,21 @@ export const BetLayersIcon: React.FC<BetLayersIconProps> = ({
       {/* 1. Étage supérieur (Losange arrondi 1px plein) */}
       <Path d={OFFICIAL_LAYERS_TOP} fill={effectivePrimary} />
 
-      {/* 2. Étage intermédiaire (Chevron à arrondi 1px) */}
+      {/* 2. Étage intermédiaire (Chevron fin et serré) */}
       <Path
         d={OFFICIAL_LAYERS_MID}
         stroke={effectivePrimary}
-        strokeWidth={2.25}
+        strokeWidth={2.05}
         strokeLinecap="round"
         strokeLinejoin="round"
         fill="none"
       />
 
-      {/* 3. Étage inférieur (Chevron à arrondi 1px) */}
+      {/* 3. Étage inférieur (Chevron fin et serré) */}
       <Path
         d={OFFICIAL_LAYERS_BOT}
         stroke={effectivePrimary}
-        strokeWidth={2.25}
+        strokeWidth={2.05}
         strokeLinecap="round"
         strokeLinejoin="round"
         fill="none"

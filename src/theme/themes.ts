@@ -256,8 +256,8 @@ export const xbetTheme: AppTheme = {
   accentColor: '#4381C5',
 };
 
-// ✅ 1XBET SOMBRE (Extrait au pixel près de la vidéo 1xBet Sombre)
-export const xbetDarkTheme: AppTheme = {
+// Base sombre générique conservée pour WinWin / BetWinner afin d'isoler strictement 1xBet Sombre
+const legacyBlueDarkBase: AppTheme = {
   name: '1xbet-dark',
   displayName: '1xBet Dark',
   isDark: true,
@@ -361,7 +361,6 @@ export const xbetDarkTheme: AppTheme = {
     gagne: '#49BE5E',
   },
 
-  // Compatibility aliases
   key: '1xbet-dark',
   tagline: 'Leader Mondial — Mode Sombre',
   barBg: '#263547',
@@ -373,6 +372,125 @@ export const xbetDarkTheme: AppTheme = {
   dotColor: '#5190D1',
   badgeBg: '#1E2838',
   accentColor: '#5190D1',
+};
+
+// ✅ 1XBET SOMBRE (Calibré pixel par pixel sur theme_sombre.mp4)
+export const xbetDarkTheme: AppTheme = {
+  name: '1xbet-dark',
+  displayName: '1xBet Dark',
+  isDark: true,
+
+  colors: {
+    primary: '#4E8ED1',
+    primaryText: '#FFFFFF',
+    background: '#16212E',
+    cardBackground: '#223244',
+    cardBorder: '#2A3C50',
+    textPrimary: '#FFFFFF',
+    textSecondary: '#7C95AE',
+    accentGreen: '#48B85C',
+    accentRed: '#E5484D',
+    depositButtonBg: '#1F3F38',
+    depositButtonText: '#48B85C',
+    duplicateButtonBg: '#283C54',
+    duplicateButtonText: '#5395DA',
+    filterPillBg: '#192534',
+    filterPillText: '#7C95AE',
+    filterChipBg: '#192534',
+    filterChipText: '#7C95AE',
+    filterIconColor: '#4E8ED1',
+    bottomBarBg: '#1D2A3A',
+    bottomBarActive: '#4E8ED1',
+    bottomBarInactive: '#6F869F',
+    accentBlue: '#4E8ED1',
+    accentBlueLight: '#192534',
+    accentStatusAccepted: '#4E8ED1',
+    headerBackground: '#1E2C3E',
+    dividerBorder: '#2A3C50',
+    notchBg: '#16212E',
+    modalBackground: '#213042',
+    couponCardBg: '#223244',
+    couponBannerBg: '#192534',
+    couponCloseIcon: '#4E8ED1',
+  },
+
+  background: '#16212E',
+  cardBackground: '#223244',
+  surface: '#223244',
+  headerBackground: '#1E2C3E',
+  border: '#2A3C50',
+  divider: '#26374A',
+  dividerBorder: '#2A3C50',
+  notchBg: '#16212E',
+  modalBackground: '#213042',
+  bottomBarBg: '#1D2A3A',
+
+  primary: '#4E8ED1',
+  primaryAccent: '#4E8ED1',
+  primarySoft: '#192534',
+  activeIcon: '#4E8ED1',
+  accentBlue: '#4E8ED1',
+  accentBlueLight: '#192534',
+  accentGreen: '#48B85C',
+  accentStatusAccepted: '#4E8ED1',
+  couponCardBg: '#223244',
+  couponBannerBg: '#192534',
+  couponCloseIcon: '#4E8ED1',
+
+  textPrimary: '#FFFFFF',
+  textSecondary: '#7C95AE',
+  textMuted: '#6D839B',
+  textWhite: '#FFFFFF',
+
+  depositButton: {
+    bg: '#1F3F38',
+    text: '#48B85C',
+  },
+  duplicateButton: {
+    bg: '#283C54',
+    text: '#5395DA',
+  },
+  cashoutButton: {
+    bg: '#4E8ED1',
+    text: '#FFFFFF',
+  },
+
+  filterPill: {
+    bg: '#192534',
+    text: '#7C95AE',
+  },
+  filterChipBg: '#192534',
+  filterChipText: '#7C95AE',
+  filterIconColor: '#4E8ED1',
+
+  bottomBar: {
+    barBg: '#1D2A3A',
+    barBorder: '#263649',
+    inactive: '#6F869F',
+    active: '#4E8ED1',
+    centerBg: '#4E8ED1',
+    centerTint: '#FFFFFF',
+  },
+
+  status: {
+    paye: '#48B85C',
+    accepte: '#4E8ED1',
+    perdu: '#E5484D',
+    gagne: '#48B85C',
+  },
+
+  // Compatibility aliases
+  key: '1xbet-dark',
+  tagline: 'Leader Mondial — Mode Sombre',
+  barBg: '#1D2A3A',
+  barBorder: '#263649',
+  inactive: '#6F869F',
+  active: '#4E8ED1',
+  centerBg: '#4E8ED1',
+  centerTint: '#FFFFFF',
+  dotColor: '#4E8ED1',
+  badgeBg: '#192534',
+  accentColor: '#4E8ED1',
 };
 
 // ✅ MELBET SOMBRE (Extrait au pixel près de la vidéo Melbet Sombre)
@@ -980,7 +1098,7 @@ export const winwinTheme: AppTheme = {
 };
 
 export const winwinDarkTheme: AppTheme = {
-  ...xbetDarkTheme,
+  ...legacyBlueDarkBase,
   name: 'winwin-dark',
   displayName: 'WinWin Sombre',
   isDark: true,
@@ -994,7 +1112,7 @@ export const winwinDarkTheme: AppTheme = {
   dotColor: '#7CBD17',
   accentColor: '#7CBD17',
   colors: {
-    ...xbetDarkTheme.colors,
+    ...legacyBlueDarkBase.colors,
     primary: '#7CBD17',
     duplicateButtonText: '#7CBD17',
     duplicateButtonBg: '#1E300B',
@@ -1036,7 +1154,7 @@ export const winwinDarkTheme: AppTheme = {
     gagne: '#22C55E',
   },
   bottomBar: {
-    ...xbetDarkTheme.bottomBar,
+    ...legacyBlueDarkBase.bottomBar,
     active: '#7CBD17',
     centerBg: '#7CBD17',
     centerTint: '#FFFFFF',
@@ -1120,7 +1238,7 @@ export const betwinnerTheme: AppTheme = {
 };
 
 export const betwinnerDarkTheme: AppTheme = {
-  ...xbetDarkTheme,
+  ...legacyBlueDarkBase,
   name: 'betwinner-dark',
   displayName: 'BetWinner Sombre',
   isDark: true,
@@ -1129,7 +1247,7 @@ export const betwinnerDarkTheme: AppTheme = {
   primarySoft: '#0B3322',
   activeIcon: '#008E5A',
   colors: {
-    ...xbetDarkTheme.colors,
+    ...legacyBlueDarkBase.colors,
     primary: '#008E5A',
     duplicateButtonText: '#008E5A',
     duplicateButtonBg: '#0B3322',
@@ -1144,7 +1262,7 @@ export const betwinnerDarkTheme: AppTheme = {
     text: '#FFFFFF',
   },
   bottomBar: {
-    ...xbetDarkTheme.bottomBar,
+    ...legacyBlueDarkBase.bottomBar,
     active: '#008E5A',
     centerBg: '#008E5A',
   },

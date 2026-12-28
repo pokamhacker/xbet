@@ -184,11 +184,14 @@ if (fs.existsSync(indexHtmlPath)) {
       html, body, #root {
         width: 100%;
         height: var(--app-full-height, 100%);
+        height: var(--app-full-height, 100dvh);
         margin: 0;
         padding: 0;
         overflow: hidden;
         overflow-x: hidden;
         background-color: var(--app-top-safe-bg, #1B2430);
+        -webkit-text-size-adjust: 100%;
+        text-size-adjust: 100%;
         -webkit-backdrop-filter: none;
         backdrop-filter: none;
       }
