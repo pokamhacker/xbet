@@ -4,7 +4,7 @@ services:
     runtime: node
     plan: free
     region: frankfurt
-    buildCommand: npm install --legacy-peer-deps --no-audit --no-fund
+    buildCommand: npm install --legacy-peer-deps --no-audit --no-fund && npm rebuild better-sqlite3
     startCommand: npm run start:server
     healthCheckPath: /health
     autoDeploy: true

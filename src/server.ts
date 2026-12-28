@@ -4,7 +4,7 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import { Server as SocketIOServer } from 'socket.io';
 import { initSocketManager } from './sockets/socketManager';
-import { getSqliteDb, closeSqliteDatabase } from './database/sqlite';
+import { getSqliteDb, closeSqliteDatabase, getActiveSqliteDriver } from './database/sqlite';
 import {
   initMongoDatabase,
   isMongoConfigured,
@@ -76,6 +76,7 @@ app.get('/health', (_req, res) => {
     try {
       const db = getSqliteDb();
       const check = db.prepare('SELECT 1 as alive').get() as { alive: number };
+      engine = `SQLite (${getActiveSqliteDriver()})`;
       dbStatus = check && check.alive === 1 ? 'connected (SQLite WAL)' : 'disconnected';
     } catch (err: any) {
       dbStatus = `error: ${err.message}`;

@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import Database from 'better-sqlite3';
+import type Database from 'better-sqlite3';
 import bcrypt from 'bcryptjs';
 import {
   LEGACY_DEFAULT_COUPON_ID_LIST,
@@ -14,6 +14,152 @@ const LEGACY_JSON_BETS_FILE = path.join(DB_DIR, 'bets_db.json');
 const USERS_SNAPSHOT_FILE = path.join(DB_DIR, 'users_snapshot.json');
 
 let dbInstance: Database.Database | null = null;
+let activeSqliteDriver: 'better-sqlite3' | 'node:sqlite' = 'better-sqlite3';
+
+export function getActiveSqliteDriver(): string {
+  return activeSqliteDriver;
+}
+
+/**
+ * Adaptateur 100% compatible better-sqlite3 reposant sur le module natif `node:sqlite` (Node 22.5+).
+ * Élimine tout crash `Module did not self-register` si le binaire C++ better_sqlite3.node en cache
+ * sur Render a été compilé pour une autre version ABI de Node.js.
+ */
+function createNodeBuiltinSqliteDatabase(filename: string): Database.Database {
+  // Chargement dynamique pour éviter toute erreur sur d'anciens environnements
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const nodeSqlite = require('node:sqlite');
+  const rawDb = new nodeSqlite.DatabaseSync(filename);
+  let savepointDepth = 0;
+
+  const sanitizeValue = (v: any): any => {
+    if (v === undefined) return null;
+    if (typeof v === 'boolean') return v ? 1 : 0;
+    return v;
+  };
+
+  const wrapStatement = (sql: string) => {
+    const stmt = rawDb.prepare(sql);
+    if (typeof stmt.setAllowBareNamedParameters === 'function') {
+      stmt.setAllowBareNamedParameters(true);
+    }
+    if (typeof stmt.setAllowUnknownNamedParameters === 'function') {
+      stmt.setAllowUnknownNamedParameters(true);
+    }
+
+    const namedParamNames = new Set<string>();
+    const paramRegex = /(?:@|:|\$)([A-Za-z_][A-Za-z0-9_]*)/g;
+    let match: RegExpExecArray | null;
+    while ((match = paramRegex.exec(sql)) !== null) {
+      namedParamNames.add(match[1]);
+    }
+
+    const normalizeArgs = (args: any[]): any[] => {
+      if (
+        args.length === 1 &&
+        args[0] !== null &&
+        typeof args[0] === 'object' &&
+        !Array.isArray(args[0]) &&
+        !(args[0] instanceof Uint8Array)
+      ) {
+        const inputObj = args[0] as Record<string, any>;
+        const cleanObj: Record<string, any> = {};
+        if (typeof stmt.setAllowUnknownNamedParameters === 'function') {
+          for (const [k, v] of Object.entries(inputObj)) {
+            cleanObj[k] = sanitizeValue(v);
+          }
+          for (const needed of namedParamNames) {
+            if (!(needed in cleanObj)) cleanObj[needed] = null;
+          }
+        } else {
+          for (const needed of namedParamNames) {
+            cleanObj[needed] = sanitizeValue(inputObj[needed]);
+          }
+        }
+        return [cleanObj];
+      }
+      const flat = args.length === 1 && Array.isArray(args[0]) ? args[0] : args;
+      return flat.map(sanitizeValue);
+    };
+
+    const toPlainRow = (row: any): any => {
+      if (!row || typeof row !== 'object') return row;
+      return { ...row };
+    };
+
+    return {
+      run: (...args: any[]) => {
+        const res = stmt.run(...normalizeArgs(args));
+        return {
+          changes: Number(res?.changes ?? 0),
+          lastInsertRowid: res?.lastInsertRowid ?? 0,
+        };
+      },
+      get: (...args: any[]) => toPlainRow(stmt.get(...normalizeArgs(args))),
+      all: (...args: any[]) => {
+        const rows = stmt.all(...normalizeArgs(args));
+        return Array.isArray(rows) ? rows.map(toPlainRow) : [];
+      },
+    };
+  };
+
+  const adapter: any = {
+    prepare: (sql: string) => wrapStatement(sql),
+    exec: (sql: string) => {
+      rawDb.exec(sql);
+      return adapter;
+    },
+    pragma: (pragmaStr: string) => {
+      rawDb.exec(`PRAGMA ${pragmaStr}`);
+      return undefined;
+    },
+    transaction: <F extends (...args: any[]) => any>(fn: F) => {
+      const wrapped = (...txArgs: Parameters<F>): ReturnType<F> => {
+        const spName = `sp_tx_${++savepointDepth}`;
+        rawDb.exec(`SAVEPOINT ${spName}`);
+        try {
+          const out = fn(...txArgs);
+          rawDb.exec(`RELEASE SAVEPOINT ${spName}`);
+          return out;
+        } catch (err) {
+          try {
+            rawDb.exec(`ROLLBACK TO SAVEPOINT ${spName}`);
+            rawDb.exec(`RELEASE SAVEPOINT ${spName}`);
+          } catch (_) {}
+          throw err;
+        } finally {
+          savepointDepth = Math.max(0, savepointDepth - 1);
+        }
+      };
+      return wrapped;
+    },
+    close: () => {
+      rawDb.close();
+      return adapter;
+    },
+  };
+
+  return adapter as Database.Database;
+}
+
+function openSqliteEngine(filename: string): Database.Database {
+  if (process.env.FORCE_NODE_SQLITE !== '1') {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const BetterSqlite3 = require('better-sqlite3');
+      const instance = new BetterSqlite3(filename);
+      activeSqliteDriver = 'better-sqlite3';
+      return instance;
+    } catch (nativeErr: any) {
+      console.warn(
+        `[SQLite] Binaire natif better-sqlite3 indisponible (${nativeErr?.message || nativeErr}) — bascule transparente sur le moteur natif Node (node:sqlite).`
+      );
+    }
+  }
+  const fallback = createNodeBuiltinSqliteDatabase(filename);
+  activeSqliteDriver = 'node:sqlite';
+  return fallback;
+}
 
 function resolveDbFilePath(): string {
   if (process.env.SQLITE_DB_PATH) {
@@ -55,7 +201,7 @@ export function getSqliteDb(): Database.Database {
       fs.mkdirSync(parentDir, { recursive: true });
     }
 
-    dbInstance = new Database(dbPath);
+    dbInstance = openSqliteEngine(dbPath);
 
     // Pragmas sécurisés : si WAL n'est pas supporté (ex: restriction container sans shared memory), repli sur DELETE
     try {
@@ -101,7 +247,7 @@ export function getSqliteDb(): Database.Database {
     console.error('[SQLite] Erreur lors de l’ouverture du fichier SQLite :', fatalError);
     if (!dbInstance) {
       console.warn('[SQLite] Repli de sécurité : création d\'une base SQLite en mémoire (:memory:) pour garantir la disponibilité 100% sans crash.');
-      dbInstance = new Database(':memory:');
+      dbInstance = openSqliteEngine(':memory:');
       try {
         initSchema(dbInstance);
         seedDefaultUsers(dbInstance);
